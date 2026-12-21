@@ -1,0 +1,30 @@
+import mongoose, { Document, Schema } from 'mongoose';
+
+export interface IStudent extends Document {
+  userId: mongoose.Types.ObjectId;
+  courseId: mongoose.Types.ObjectId;
+  googleCourseId: string;
+  googleStudentId: string;
+  email?: string;
+  fullName: string;
+  photoUrl?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const StudentSchema = new Schema<IStudent>(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    courseId: { type: Schema.Types.ObjectId, ref: 'Course', required: true, index: true },
+    googleCourseId: { type: String, required: true },
+    googleStudentId: { type: String, required: true },
+    email: { type: String, lowercase: true, trim: true },
+    fullName: { type: String, required: true },
+    photoUrl: { type: String },
+  },
+  { timestamps: true, collection: 'students' }
+);
+
+StudentSchema.index({ userId: 1, googleCourseId: 1, googleStudentId: 1 }, { unique: true });
+
+export const StudentModel = mongoose.model<IStudent>('Student', StudentSchema);

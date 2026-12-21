@@ -1,0 +1,371 @@
+import { Router, Request, Response } from 'express';
+import {
+  AutomationSettingsSchema,
+  CompatibilityStatus,
+  CourseworkKind,
+  EmailStatus,
+  formatPercentage,
+  GoogleServiceRole,
+  ProcessingState,
+  renderTemplate,
+} from '@autograde/shared';
+import { requireAuth } from '../middleware/auth';
+import {
+  AutomationSettingsModel,
+  CourseModel,
+  CourseworkModel,
+  EmailLogModel,
+  GoogleConnectionModel,
+  GradingLogModel,
+  QuizResponseModel,
+  StudentModel,
+  SubmissionModel,
+  SystemLogModel,
+  UserModel,
+} from '../models';
+import { assignmentGradingService } from '../services/assignmentGradingService';
+import { buildResponsiveHtmlEmail } from '../services/gmailService';
+import { pubsubService } from '../services/pubsubService';
+import { workerService } from '../services/workerService';
+
+const router = Router();
+
+router.use(requireAuth);
+
+// 1. Overview Dashboard Metrics
+router.get('/overview', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+
+  const [
+    totalCourses,
+    totalAssignments,
+    totalQuizzes,
+    totalStudents,
+    totalSubmissions,
+    awaitingProcessing,
+    gradedSubmissions,
+    quizResultsFetched,
+    emailsSent,
+    failedOperations,
+    connections,
+    settings,
+  ] = await Promise.all([
+    CourseModel.countDocuments({ userId }),
+    CourseworkModel.countDocuments({ userId, kind: CourseworkKind.ASSIGNMENT }),
+    CourseworkModel.countDocuments({
+      userId,
+      kind: { $in: [CourseworkKind.QUIZ_ASSIGNMENT, CourseworkKind.GOOGLE_FORMS_QUIZ] },
+    }),
+    StudentModel.countDocuments({ userId }),
+    SubmissionModel.countDocuments({ userId }),
+    SubmissionModel.countDocuments({ userId, processingState: ProcessingState.PENDING }),
+    SubmissionModel.countDocuments({
+      userId,
+      processingState: ProcessingState.GRADED_AND_RETURNED,
+    }),
+    QuizResponseModel.countDocuments({ userId, obtainedPoints: { $ne: null } }),
+    EmailLogModel.countDocuments({ userId, status: EmailStatus.SENT }),
+    Promise.all([
+      SubmissionModel.countDocuments({ userId, processingState: ProcessingState.FAILED }),
+      EmailLogModel.countDocuments({ userId, status: EmailStatus.FAILED }),
+    ]).then(([a, b]) => a + b),
+    GoogleConnectionModel.find({ userId }).select('-encryptedRefreshToken').lean(),
+    AutomationSettingsModel.findOne({ userId }).lean(),
+  ]);
+
+  const classroomConn = connections.find((c) => c.serviceRole === GoogleServiceRole.CLASSROOM);
+  const gmailConn = connections.find((c) => c.serviceRole === GoogleServiceRole.GMAIL);
+
+  res.json({
+    metrics: {
+      totalCourses,
+      totalAssignments,
+      totalQuizzes,
+      totalStudents,
+      totalSubmissions,
+      awaitingProcessing,
+      gradedSubmissions,
+      quizResultsFetched,
+      emailsSent,
+      failedOperations,
+    },
+    connectionHealth: {
+      classroom: classroomConn?.health ?? 'DISCONNECTED',
+      classroomEmail: classroomConn?.googleAccountEmail,
+      gmail: gmailConn?.health ?? 'DISCONNECTED',
+      gmailEmail: gmailConn?.googleAccountEmail,
+    },
+    workerHealth: {
+      isPaused: settings?.isPaused ?? false,
+      lastWorkerRunAt: settings?.lastWorkerRunAt,
+      lastWorkerStatus: settings?.lastWorkerStatus ?? 'OK',
+      lastWorkerError: settings?.lastWorkerError,
+      pollingIntervalMinutes: settings?.pollingIntervalMinutes ?? 5,
+    },
+  });
+});
+
+// 2. Courses
+router.get('/courses', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const courses = await CourseModel.find({ userId }).sort({ name: 1 }).lean();
+
+  const enriched = await Promise.all(
+    courses.map(async (c) => {
+      const [assignmentCount, quizCount] = await Promise.all([
+        CourseworkModel.countDocuments({ userId, courseId: c._id, kind: CourseworkKind.ASSIGNMENT }),
+        CourseworkModel.countDocuments({
+          userId,
+          courseId: c._id,
+          kind: { $in: [CourseworkKind.QUIZ_ASSIGNMENT, CourseworkKind.GOOGLE_FORMS_QUIZ] },
+        }),
+      ]);
+      return { ...c, assignmentCount, quizCount };
+    })
+  );
+
+  res.json({ courses: enriched });
+});
+
+// 3. Assignments
+router.get('/assignments', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const assignments = await CourseworkModel.find({
+    userId,
+    kind: CourseworkKind.ASSIGNMENT,
+  })
+    .populate('courseId', 'name section')
+    .sort({ updatedAt: -1 })
+    .lean();
+
+  const enriched = await Promise.all(
+    assignments.map(async (a) => {
+      const [totalSubs, gradedSubs, unsupportedSubs, sentEmails, failedEmails] = await Promise.all([
+        SubmissionModel.countDocuments({ userId, courseworkId: a._id }),
+        SubmissionModel.countDocuments({
+          userId,
+          courseworkId: a._id,
+          processingState: ProcessingState.GRADED_AND_RETURNED,
+        }),
+        SubmissionModel.countDocuments({
+          userId,
+          courseworkId: a._id,
+          processingState: ProcessingState.UNSUPPORTED_CLASSROOM_API,
+        }),
+        SubmissionModel.countDocuments({
+          userId,
+          courseworkId: a._id,
+          emailStatus: EmailStatus.SENT,
+        }),
+        SubmissionModel.countDocuments({
+          userId,
+          courseworkId: a._id,
+          emailStatus: EmailStatus.FAILED,
+        }),
+      ]);
+
+      return {
+        ...a,
+        courseName: (a.courseId as { name?: string })?.name ?? 'Unknown Course',
+        submissionStats: { total: totalSubs, graded: gradedSubs, unsupported: unsupportedSubs },
+        emailStats: { sent: sentEmails, failed: failedEmails },
+      };
+    })
+  );
+
+  res.json({ assignments: enriched });
+});
+
+router.post('/assignments/:id/compatibility', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  try {
+    const result = await assignmentGradingService.runCompatibilityDiagnostic(userId, String(req.params.id));
+    res.json(result);
+  } catch (err: unknown) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Diagnostic failed' });
+  }
+});
+
+// 4. Quizzes
+router.get('/quizzes', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const responses = await QuizResponseModel.find({ userId })
+    .populate('courseId', 'name')
+    .populate('courseworkId', 'title maxPoints')
+    .sort({ retrievedAt: -1 })
+    .lean();
+
+  const items = responses.map((r) => ({
+    ...r,
+    courseName: (r.courseId as { name?: string })?.name ?? 'Unknown Course',
+    quizTitle: (r.courseworkId as { title?: string })?.title ?? 'Quiz',
+  }));
+
+  const quizCoursework = await CourseworkModel.find({
+    userId,
+    kind: { $in: [CourseworkKind.QUIZ_ASSIGNMENT, CourseworkKind.GOOGLE_FORMS_QUIZ] },
+  })
+    .populate('courseId', 'name')
+    .lean();
+
+  res.json({ quizResults: items, quizCoursework });
+});
+
+// 5. Students
+router.get('/students', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const students = await StudentModel.find({ userId })
+    .populate('courseId', 'name')
+    .sort({ fullName: 1 })
+    .lean();
+
+  res.json({
+    students: students.map((s) => ({
+      ...s,
+      courseName: (s.courseId as { name?: string })?.name ?? 'Unknown Course',
+    })),
+  });
+});
+
+// 6. Email History & Preview
+router.get('/emails', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const emails = await EmailLogModel.find({ userId })
+    .populate('courseworkId', 'title')
+    .sort({ createdAt: -1 })
+    .limit(200)
+    .lean();
+
+  res.json({
+    emails: emails.map((e) => ({
+      ...e,
+      assessmentTitle: (e.courseworkId as { title?: string })?.title ?? 'Assessment',
+    })),
+  });
+});
+
+router.post('/emails/preview', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const user = await UserModel.findById(userId).lean();
+  const { type, subjectTemplate, bodyTemplate } = req.body as {
+    type: 'ASSIGNMENT' | 'QUIZ';
+    subjectTemplate: string;
+    bodyTemplate: string;
+  };
+
+  const sampleVars = {
+    studentName: 'Alex Johnson',
+    courseName: 'CS 101 - Intro to Computer Science',
+    assignmentName: 'Assignment 50: Binary Search Trees',
+    quizName: 'Midterm Quiz 2',
+    maxMarks: 10,
+    obtainedMarks: type === 'ASSIGNMENT' ? 10 : 8,
+    percentage: formatPercentage(type === 'ASSIGNMENT' ? 10 : 8, 10),
+    submissionStatus: 'Submitted',
+    teacherName: user?.name || 'Prof. Smith',
+  };
+
+  const subject = renderTemplate(subjectTemplate || '', sampleVars);
+  const textBody = renderTemplate(bodyTemplate || '', sampleVars);
+  const htmlBody = buildResponsiveHtmlEmail(subject, textBody);
+
+  res.json({ subject, textBody, htmlBody });
+});
+
+// 7. Grading History
+router.get('/grading-logs', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const logs = await GradingLogModel.find({ userId })
+    .populate('courseId', 'name')
+    .populate('courseworkId', 'title')
+    .sort({ createdAt: -1 })
+    .limit(200)
+    .lean();
+
+  res.json({
+    logs: logs.map((l) => ({
+      ...l,
+      courseName: (l.courseId as { name?: string })?.name ?? 'Course',
+      courseworkTitle: (l.courseworkId as { title?: string })?.title ?? 'Assignment',
+    })),
+  });
+});
+
+// 8. System Logs
+router.get('/system-logs', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const logs = await SystemLogModel.find({ userId })
+    .sort({ createdAt: -1 })
+    .limit(100)
+    .lean();
+  res.json({ logs });
+});
+
+// 9. Automation Settings & Controls
+router.get('/settings', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const settings = await AutomationSettingsModel.findOneAndUpdate(
+    { userId },
+    { $setOnInsert: { userId } },
+    { upsert: true, new: true }
+  ).lean();
+  res.json({ settings });
+});
+
+router.patch('/settings', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const parsed = AutomationSettingsSchema.partial().safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid settings payload', details: parsed.error.flatten() });
+    return;
+  }
+
+  const settings = await AutomationSettingsModel.findOneAndUpdate(
+    { userId },
+    { $set: parsed.data },
+    { upsert: true, new: true }
+  );
+  res.json({ settings });
+});
+
+router.post('/automation/sync', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  try {
+    const result = await workerService.runReconciliationForUser(userId);
+    res.json({ success: true, result });
+  } catch (err: unknown) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Manual sync failed' });
+  }
+});
+
+router.post('/automation/register-pubsub', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  try {
+    const result = await pubsubService.registerCoursesForUser(userId);
+    res.json({ success: true, result });
+  } catch (err: unknown) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Pub/Sub registration failed' });
+  }
+});
+
+router.post('/automation/pause', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const settings = await AutomationSettingsModel.findOneAndUpdate(
+    { userId },
+    { $set: { isPaused: true } },
+    { upsert: true, new: true }
+  );
+  res.json({ settings });
+});
+
+router.post('/automation/resume', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const settings = await AutomationSettingsModel.findOneAndUpdate(
+    { userId },
+    { $set: { isPaused: false } },
+    { upsert: true, new: true }
+  );
+  res.json({ settings });
+});
+
+export default router;

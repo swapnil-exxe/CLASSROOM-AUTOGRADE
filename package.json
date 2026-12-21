@@ -1,0 +1,23 @@
+{
+  "name": "classroom-autograde",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Production-ready Google Classroom automation platform",
+  "workspaces": [
+    "packages/shared",
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently \"npm run dev:api\" \"npm run dev:web\"",
+    "dev:api": "npm --workspace=apps/api run dev",
+    "dev:web": "npm --workspace=apps/web run dev",
+    "build": "npm --workspace=packages/shared run build && npm --workspace=apps/api run build && npm --workspace=apps/web run build",
+    "test": "npm --workspace=apps/api run test",
+    "typecheck": "npm --workspace=packages/shared run typecheck && npm --workspace=apps/api run typecheck && npm --workspace=apps/web run typecheck"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.2"
+  }
+}
