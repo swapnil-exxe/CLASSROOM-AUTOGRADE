@@ -8,6 +8,7 @@ import { CoursesPage } from './pages/CoursesPage';
 import { AssignmentsPage } from './pages/AssignmentsPage';
 import { QuizzesPage } from './pages/QuizzesPage';
 import { StudentsPage } from './pages/StudentsPage';
+import { StudentProfilePage } from './pages/StudentProfilePage';
 import { EmailsPage } from './pages/EmailsPage';
 import { GradingHistoryPage } from './pages/GradingHistoryPage';
 import { AutomationPage } from './pages/AutomationPage';
@@ -75,6 +76,7 @@ function AppRoutes() {
         <Route path="/assignments" element={<AssignmentsPage />} />
         <Route path="/quizzes" element={<QuizzesPage />} />
         <Route path="/students" element={<StudentsPage />} />
+        <Route path="/students/:studentId" element={<StudentProfilePage />} />
         <Route path="/emails" element={<EmailsPage />} />
         <Route path="/grading-history" element={<GradingHistoryPage />} />
         <Route path="/automation" element={<AutomationPage />} />

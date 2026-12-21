@@ -28,6 +28,7 @@ export interface ISubmission extends Document {
   processingState: ProcessingState;
   emailStatus: EmailStatus;
   classroomUpdateTime?: Date;
+  submittedAt?: Date;
   lastProcessedAt?: Date;
   lastError?: string;
   submissionHistoryHash?: string;
@@ -77,6 +78,7 @@ const SubmissionSchema = new Schema<ISubmission>(
       index: true,
     },
     classroomUpdateTime: { type: Date },
+    submittedAt: { type: Date },
     lastProcessedAt: { type: Date },
     lastError: { type: String },
     submissionHistoryHash: { type: String },

@@ -166,6 +166,7 @@ export class ClassroomSyncService {
   ): Promise<number> {
     let count = 0;
     let pageToken: string | undefined;
+    const activeStudentIds: string[] = [];
 
     do {
       const res = await classroom.courses.students.list({
@@ -176,6 +177,7 @@ export class ClassroomSyncService {
 
       for (const s of res.data.students ?? []) {
         if (!s.userId) continue;
+        activeStudentIds.push(s.userId);
         const fullName = s.profile?.name?.fullName || s.profile?.emailAddress || 'Student';
         const email = s.profile?.emailAddress?.toLowerCase();
 
@@ -187,6 +189,8 @@ export class ClassroomSyncService {
               email,
               fullName,
               photoUrl: s.profile?.photoUrl ?? undefined,
+              isRemovedFromCourse: false,
+              lastSyncedAt: new Date(),
             },
           },
           { upsert: true }
@@ -196,6 +200,17 @@ export class ClassroomSyncService {
 
       pageToken = res.data.nextPageToken ?? undefined;
     } while (pageToken);
+
+    if (activeStudentIds.length > 0) {
+      await StudentModel.updateMany(
+        {
+          userId,
+          googleCourseId,
+          googleStudentId: { $nin: activeStudentIds },
+        },
+        { $set: { isRemovedFromCourse: true, lastSyncedAt: new Date() } }
+      );
+    }
 
     await CourseModel.updateOne({ _id: courseId }, { $set: { studentCount: count } });
     return count;
@@ -293,6 +308,9 @@ export class ClassroomSyncService {
           if (!sub.id || !sub.userId) continue;
           const student = studentMap.get(sub.userId);
           const state = (sub.state as SubmissionState) || SubmissionState.NEW;
+          const isTurnedInOrReturned =
+            state === SubmissionState.TURNED_IN || state === SubmissionState.RETURNED;
+          const updateDate = sub.updateTime ? new Date(sub.updateTime) : undefined;
 
           await SubmissionModel.findOneAndUpdate(
             {
@@ -313,11 +331,19 @@ export class ClassroomSyncService {
                 maxPoints: cw.maxPoints,
                 assignedGrade: sub.assignedGrade ?? undefined,
                 draftGrade: sub.draftGrade ?? undefined,
-                classroomUpdateTime: sub.updateTime ? new Date(sub.updateTime) : undefined,
+                classroomUpdateTime: updateDate,
+                ...(isTurnedInOrReturned && updateDate ? { submittedAt: updateDate } : {}),
               },
             },
             { upsert: true }
           );
+
+          if (isTurnedInOrReturned && updateDate) {
+            await StudentModel.updateOne(
+              { userId, googleCourseId, googleStudentId: sub.userId },
+              { $max: { lastActivityAt: updateDate } }
+            );
+          }
           total++;
         }
 

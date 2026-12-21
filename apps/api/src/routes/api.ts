@@ -27,11 +27,14 @@ import { assignmentGradingService } from '../services/assignmentGradingService';
 import { buildResponsiveHtmlEmail } from '../services/gmailService';
 import { pubsubService } from '../services/pubsubService';
 import { queueService } from '../services/queueService';
+import { studentTrackingService } from '../services/studentTrackingService';
 import { workerService } from '../services/workerService';
+import studentsRouter from './students';
 
 const router = Router();
 
 router.use(requireAuth);
+router.use('/students', studentsRouter);
 
 // 1. Overview Dashboard Metrics
 router.get('/overview', async (req: Request, res: Response) => {
@@ -129,6 +132,16 @@ router.get('/courses', async (req: Request, res: Response) => {
   );
 
   res.json({ courses: enriched });
+});
+
+router.get('/courses/:courseId/students', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const result = await studentTrackingService.listStudents(userId, {
+    courseId: String(req.params.courseId),
+    page: req.query.page ? Number(req.query.page) : 1,
+    limit: req.query.limit ? Number(req.query.limit) : 50,
+  });
+  res.json(result);
 });
 
 // 3. Assignments
@@ -269,21 +282,7 @@ router.get('/quizzes', async (req: Request, res: Response) => {
   res.json({ quizResults: items, quizCoursework });
 });
 
-// 5. Students
-router.get('/students', async (req: Request, res: Response) => {
-  const userId = req.session.userId!;
-  const students = await StudentModel.find({ userId })
-    .populate('courseId', 'name')
-    .sort({ fullName: 1 })
-    .lean();
-
-  res.json({
-    students: students.map((s) => ({
-      ...s,
-      courseName: (s.courseId as { name?: string })?.name ?? 'Unknown Course',
-    })),
-  });
-});
+// 5. Students (handled by studentsRouter mounted at /students)
 
 // 6. Email History & Preview
 router.get('/emails', async (req: Request, res: Response) => {

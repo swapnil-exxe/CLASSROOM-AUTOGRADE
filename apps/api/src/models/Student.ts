@@ -8,6 +8,9 @@ export interface IStudent extends Document {
   email?: string;
   fullName: string;
   photoUrl?: string;
+  isRemovedFromCourse: boolean;
+  lastSyncedAt?: Date;
+  lastActivityAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -21,10 +24,15 @@ const StudentSchema = new Schema<IStudent>(
     email: { type: String, lowercase: true, trim: true },
     fullName: { type: String, required: true },
     photoUrl: { type: String },
+    isRemovedFromCourse: { type: Boolean, default: false },
+    lastSyncedAt: { type: Date },
+    lastActivityAt: { type: Date },
   },
   { timestamps: true, collection: 'students' }
 );
 
 StudentSchema.index({ userId: 1, googleCourseId: 1, googleStudentId: 1 }, { unique: true });
+StudentSchema.index({ userId: 1, fullName: 1 });
+StudentSchema.index({ userId: 1, email: 1 });
 
 export const StudentModel = mongoose.model<IStudent>('Student', StudentSchema);
