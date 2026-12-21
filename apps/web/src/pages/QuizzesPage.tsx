@@ -1,8 +1,9 @@
-import React from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { ExternalLink } from 'lucide-react';
+import React, { useState } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { ExternalLink, RefreshCw } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { apiFetch } from '@/lib/api';
 
 interface QuizResultItem {
@@ -30,10 +31,37 @@ interface QuizCourseworkItem {
 }
 
 export function QuizzesPage() {
+  const queryClient = useQueryClient();
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+
   const { data, isLoading, error } = useQuery({
     queryKey: ['quizzes'],
     queryFn: () =>
       apiFetch<{ quizResults: QuizResultItem[]; quizCoursework: QuizCourseworkItem[] }>('/api/quizzes'),
+  });
+
+  const syncMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{
+        success: boolean;
+        summary: {
+          processed: number;
+          scoresFetched: number;
+          skippedUngraded: number;
+          skippedAmbiguous: number;
+          failed: number;
+        };
+      }>('/api/quizzes/sync', { method: 'POST' }),
+    onSuccess: (res) => {
+      const s = res.summary;
+      setSyncMessage(
+        `Quiz sync complete: ${s.scoresFetched} scores fetched, ${s.skippedUngraded} ungraded, ${s.skippedAmbiguous} unmatched/ambiguous, ${s.failed} failed (Forms permission or API error).`
+      );
+      queryClient.invalidateQueries({ queryKey: ['quizzes'] });
+      queryClient.invalidateQueries({ queryKey: ['students'] });
+      queryClient.invalidateQueries({ queryKey: ['student-detail'] });
+    },
+    onError: (err: Error) => setSyncMessage(err.message),
   });
 
   if (isLoading) return <div className="text-sm text-muted-foreground">Loading quiz results...</div>;
@@ -44,12 +72,24 @@ export function QuizzesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Quizzes</h1>
-        <p className="text-sm text-muted-foreground">
-          Synchronized Classroom quizzes ({quizzes.length}) and retrieved student quiz marks ({items.length}).
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Quizzes</h1>
+          <p className="text-sm text-muted-foreground">
+            Synchronized Classroom quizzes ({quizzes.length}) and retrieved student quiz marks ({items.length}).
+          </p>
+        </div>
+        <Button onClick={() => syncMutation.mutate()} disabled={syncMutation.isPending}>
+          <RefreshCw className={`h-4 w-4 ${syncMutation.isPending ? 'animate-spin' : ''}`} />
+          {syncMutation.isPending ? 'Fetching Quiz Marks...' : 'Fetch Quiz Marks Now'}
+        </Button>
       </div>
+
+      {syncMessage && (
+        <div className="rounded-lg border border-border bg-card p-3 text-xs text-foreground">
+          {syncMessage}
+        </div>
+      )}
 
       <Card>
         <CardHeader>

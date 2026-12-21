@@ -27,6 +27,7 @@ import { assignmentGradingService } from '../services/assignmentGradingService';
 import { buildResponsiveHtmlEmail } from '../services/gmailService';
 import { pubsubService } from '../services/pubsubService';
 import { queueService } from '../services/queueService';
+import { quizAutomationService } from '../services/quizAutomationService';
 import { studentTrackingService } from '../services/studentTrackingService';
 import { workerService } from '../services/workerService';
 import studentsRouter from './students';
@@ -280,6 +281,32 @@ router.get('/quizzes', async (req: Request, res: Response) => {
     .lean();
 
   res.json({ quizResults: items, quizCoursework });
+});
+
+router.post('/quizzes/sync', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  try {
+    // Ensure quizzes are enabled and temporarily bypass pause for an explicit teacher-triggered quiz fetch
+    await AutomationSettingsModel.findOneAndUpdate(
+      { userId },
+      { $setOnInsert: { userId }, $set: { quizzesEnabled: true } },
+      { upsert: true }
+    );
+    const settings = await AutomationSettingsModel.findOne({ userId });
+    const wasPaused = Boolean(settings?.isPaused);
+    if (wasPaused && settings) {
+      settings.isPaused = false;
+      await settings.save();
+    }
+    const summary = await quizAutomationService.processQuizzes(userId);
+    if (wasPaused && settings) {
+      settings.isPaused = true;
+      await settings.save();
+    }
+    res.json({ success: true, summary });
+  } catch (err: unknown) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Quiz sync failed' });
+  }
 });
 
 // 5. Students (handled by studentsRouter mounted at /students)
