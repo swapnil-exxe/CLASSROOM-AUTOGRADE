@@ -312,6 +312,34 @@ export class ClassroomSyncService {
             state === SubmissionState.TURNED_IN || state === SubmissionState.RETURNED;
           const updateDate = sub.updateTime ? new Date(sub.updateTime) : undefined;
 
+          const extractedAttachments = (sub.assignmentSubmission?.attachments ?? []).map((att) => {
+            if (att.driveFile) {
+              return {
+                kind: 'DRIVE_FILE' as const,
+                driveFileId: att.driveFile.id ?? undefined,
+                title: att.driveFile.title ?? 'Google Drive File',
+                url: att.driveFile.alternateLink ?? undefined,
+                thumbnailUrl: att.driveFile.thumbnailUrl ?? undefined,
+              };
+            }
+            if (att.youTubeVideo) {
+              return {
+                kind: 'YOUTUBE_VIDEO' as const,
+                title: att.youTubeVideo.title ?? 'YouTube Video',
+                url: att.youTubeVideo.alternateLink ?? undefined,
+                thumbnailUrl: att.youTubeVideo.thumbnailUrl ?? undefined,
+              };
+            }
+            return {
+              kind: 'LINK' as const,
+              title: att.link?.title ?? att.link?.url ?? 'Submitted Link',
+              url: att.link?.url ?? undefined,
+              thumbnailUrl: att.link?.thumbnailUrl ?? undefined,
+            };
+          });
+
+          const shortAnswerText = sub.shortAnswerSubmission?.answer ?? undefined;
+
           await SubmissionModel.findOneAndUpdate(
             {
               userId,
@@ -331,6 +359,10 @@ export class ClassroomSyncService {
                 maxPoints: cw.maxPoints,
                 assignedGrade: sub.assignedGrade ?? undefined,
                 draftGrade: sub.draftGrade ?? undefined,
+                attachments: extractedAttachments,
+                shortAnswerText,
+                submittedAttachmentTitle: extractedAttachments[0]?.title,
+                submittedAttachmentUrl: extractedAttachments[0]?.url,
                 classroomUpdateTime: updateDate,
                 ...(isTurnedInOrReturned && updateDate ? { submittedAt: updateDate } : {}),
               },

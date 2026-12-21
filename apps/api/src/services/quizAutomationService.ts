@@ -89,9 +89,13 @@ export class QuizAutomationService {
             summary
           );
           continue;
-        } catch (err) {
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : '';
           logger.error({ err, courseworkId: quiz._id }, 'Google Forms API fetch failed; checking Classroom submission fallback');
           summary.failed++;
+          if (msg.includes('invalid_grant') || msg.includes('No active')) {
+            break;
+          }
         }
       }
 

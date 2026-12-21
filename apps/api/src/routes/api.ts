@@ -24,11 +24,12 @@ import {
   UserModel,
 } from '../models';
 import { assignmentGradingService } from '../services/assignmentGradingService';
-import { buildResponsiveHtmlEmail } from '../services/gmailService';
+import { buildResponsiveHtmlEmail, gmailService } from '../services/gmailService';
 import { pubsubService } from '../services/pubsubService';
 import { queueService } from '../services/queueService';
 import { quizAutomationService } from '../services/quizAutomationService';
 import { studentTrackingService } from '../services/studentTrackingService';
+import { submissionPreviewService } from '../services/submissionPreviewService';
 import { workerService } from '../services/workerService';
 import studentsRouter from './students';
 
@@ -158,12 +159,23 @@ router.get('/assignments', async (req: Request, res: Response) => {
 
   const enriched = await Promise.all(
     assignments.map(async (a) => {
-      const [totalSubs, gradedSubs, unsupportedSubs, sentEmails, failedEmails] = await Promise.all([
+      const [totalSubs, pendingSubs, gradedSubs, unsupportedSubs, sentEmails, failedEmails] = await Promise.all([
         SubmissionModel.countDocuments({ userId, courseworkId: a._id }),
         SubmissionModel.countDocuments({
           userId,
           courseworkId: a._id,
-          processingState: ProcessingState.GRADED_AND_RETURNED,
+          submissionState: { $in: ['TURNED_IN', 'RETURNED'] },
+          obtainedPoints: { $exists: false },
+          assignedGrade: { $exists: false },
+        }),
+        SubmissionModel.countDocuments({
+          userId,
+          courseworkId: a._id,
+          $or: [
+            { processingState: ProcessingState.GRADED_AND_RETURNED },
+            { obtainedPoints: { $ne: null } },
+            { assignedGrade: { $ne: null } },
+          ],
         }),
         SubmissionModel.countDocuments({
           userId,
@@ -185,7 +197,12 @@ router.get('/assignments', async (req: Request, res: Response) => {
       return {
         ...a,
         courseName: (a.courseId as { name?: string })?.name ?? 'Unknown Course',
-        submissionStats: { total: totalSubs, graded: gradedSubs, unsupported: unsupportedSubs },
+        submissionStats: {
+          total: totalSubs,
+          pending: pendingSubs,
+          graded: gradedSubs,
+          unsupported: unsupportedSubs,
+        },
         emailStats: { sent: sentEmails, failed: failedEmails },
       };
     })
@@ -235,10 +252,11 @@ router.patch('/assignments/:id/policy', async (req: Request, res: Response) => {
 
 router.post('/submissions/:submissionId/approve', async (req: Request, res: Response) => {
   const userId = req.session.userId!;
-  const { grade, feedback, isOverride } = req.body as {
+  const { grade, feedback, isOverride, sendEmail } = req.body as {
     grade: number;
     feedback?: string;
     isOverride?: boolean;
+    sendEmail?: boolean;
   };
   if (typeof grade !== 'number' || Number.isNaN(grade) || grade < 0) {
     res.status(400).json({ error: 'Valid numeric grade is required' });
@@ -250,11 +268,53 @@ router.post('/submissions/:submissionId/approve', async (req: Request, res: Resp
       submissionId: String(req.params.submissionId),
       grade,
       feedback,
-      isOverride: Boolean(isOverride),
+      isOverride: Boolean(isOverride ?? true),
     });
-    res.json({ submission: updated });
+
+    let emailResult: { sent: number; failed: number; skipped: number } | undefined;
+    if (sendEmail) {
+      const gmailConn = await GoogleConnectionModel.findOne({
+        userId,
+        serviceRole: GoogleServiceRole.GMAIL,
+        isRevoked: false,
+      });
+      if (gmailConn) {
+        emailResult = await gmailService.dispatchPendingEmails(userId);
+      }
+    }
+
+    res.json({ submission: updated, emailResult });
   } catch (err: unknown) {
-    res.status(400).json({ error: err instanceof Error ? err.message : 'Approval failed' });
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Grading failed' });
+  }
+});
+
+router.get('/submissions/:submissionId/preview', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  try {
+    const preview = await submissionPreviewService.getSubmissionPreview(
+      userId,
+      String(req.params.submissionId)
+    );
+    res.json(preview);
+  } catch (err: unknown) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to load preview' });
+  }
+});
+
+router.get('/submissions/:submissionId/file/:fileId', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  try {
+    await submissionPreviewService.streamDriveFile(
+      userId,
+      String(req.params.submissionId),
+      String(req.params.fileId),
+      res
+    );
+  } catch (err: unknown) {
+    if (!res.headersSent) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to stream file' });
+    }
   }
 });
 

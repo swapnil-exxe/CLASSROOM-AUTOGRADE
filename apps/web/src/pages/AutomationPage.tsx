@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Pause, Play, RefreshCw, Radio, Eye, Save } from 'lucide-react';
+import { Pause, Play, RefreshCw, Eye, Save } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -11,14 +11,6 @@ interface SettingsDoc {
   quizzesEnabled: boolean;
   emailsEnabled: boolean;
   isPaused: boolean;
-  assignmentGradingMode: 'AUTO_FULL_MARKS' | 'CONTENT_BASED' | 'MANUAL';
-  requireApprovalBeforePublish: boolean;
-  defaultGradingCriteria: string;
-  fullMarksPolicyEnabled: boolean;
-  lateSubmissionPolicy: 'AWARD_FULL_MARKS' | 'SKIP_LATE';
-  resubmissionPolicy: 'REGRADE_IF_SAME_OR_HIGHER' | 'SKIP_ALREADY_GRADED';
-  allowEmailOnlyFallbackForUnsupported: boolean;
-  sendDraftQuizGrades: boolean;
   pollingIntervalMinutes: number;
   assignmentEmailSubjectTemplate: string;
   assignmentEmailBodyTemplate: string;
@@ -44,31 +36,26 @@ export function AutomationPage() {
   }, [data, form]);
 
   const saveMutation = useMutation({
-    mutationFn: (payload: Partial<SettingsDoc>) =>
+    mutationFn: (payload: Partial<SettingsDoc> & { assignmentGradingMode?: string }) =>
       apiFetch<{ settings: SettingsDoc }>('/api/settings', {
         method: 'PATCH',
         body: JSON.stringify(payload),
       }),
     onSuccess: (res) => {
       setForm(res.settings);
-      setStatusMsg('Automation settings saved.');
+      setStatusMsg('Settings saved.');
       queryClient.invalidateQueries({ queryKey: ['settings'] });
       queryClient.invalidateQueries({ queryKey: ['overview'] });
+      queryClient.invalidateQueries({ queryKey: ['assignments'] });
     },
   });
 
   const syncMutation = useMutation({
     mutationFn: () => apiFetch('/api/automation/sync', { method: 'POST' }),
     onSuccess: () => {
-      setStatusMsg('Manual synchronization completed.');
+      setStatusMsg('Synchronization completed.');
       queryClient.invalidateQueries();
     },
-  });
-
-  const pubsubMutation = useMutation({
-    mutationFn: () => apiFetch('/api/automation/register-pubsub', { method: 'POST' }),
-    onSuccess: () => setStatusMsg('Classroom Pub/Sub push notifications registered.'),
-    onError: (err: Error) => setStatusMsg(err.message),
   });
 
   const previewTemplate = async (type: 'ASSIGNMENT' | 'QUIZ') => {
@@ -89,16 +76,16 @@ export function AutomationPage() {
   };
 
   if (isLoading || !form) {
-    return <div className="text-sm text-muted-foreground">Loading automation controls...</div>;
+    return <div className="text-sm text-muted-foreground">Loading automation settings...</div>;
   }
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Automation Controls</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Automation</h1>
           <p className="text-sm text-muted-foreground">
-            Configure background grading policies, polling intervals, Pub/Sub watches, and email templates.
+            Simple controls for Automatic Full Marks, Quiz Score Sync, and Teacher Gmail notifications.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -112,10 +99,6 @@ export function AutomationPage() {
           <Button variant="outline" onClick={() => syncMutation.mutate()} disabled={syncMutation.isPending}>
             <RefreshCw className={`h-4 w-4 ${syncMutation.isPending ? 'animate-spin' : ''}`} />
             Trigger Sync
-          </Button>
-          <Button variant="outline" onClick={() => pubsubMutation.mutate()} disabled={pubsubMutation.isPending}>
-            <Radio className="h-4 w-4" />
-            Register Pub/Sub
           </Button>
         </div>
       </div>
@@ -132,110 +115,60 @@ export function AutomationPage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
-            <CardTitle>Workflow Switches &amp; Policies</CardTitle>
-            <CardDescription>Control how assignments, quizzes, and emails are processed.</CardDescription>
+            <CardTitle>Grading &amp; Email Settings</CardTitle>
+            <CardDescription>
+              Turn Automatic Full Marks ON to award max marks automatically, or OFF for Manual Grading.
+            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4 text-sm">
-            {[
-              { key: 'assignmentsEnabled', label: 'Enable Assignment Full-Marks Automation' },
-              { key: 'quizzesEnabled', label: 'Enable Quiz Score Synchronization' },
-              { key: 'emailsEnabled', label: 'Enable Automatic Student Gmail Delivery' },
-              {
-                key: 'requireApprovalBeforePublish',
-                label: 'Require Teacher Approval Before Publishing Mode B Grades',
-              },
-              {
-                key: 'allowEmailOnlyFallbackForUnsupported',
-                label: 'Allow Email-Only Fallback for Unsupported External Assignments',
-              },
-              {
-                key: 'sendDraftQuizGrades',
-                label: 'Allow Sending Draft Quiz Grades (default off)',
-              },
-            ].map((item) => (
-              <label key={item.key} className="flex items-center justify-between gap-4 cursor-pointer">
-                <span>{item.label}</span>
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 accent-primary"
-                  checked={Boolean(form[item.key as keyof SettingsDoc])}
-                  onChange={(e) => setForm({ ...form, [item.key]: e.target.checked })}
-                />
-              </label>
-            ))}
-
-            <div className="pt-2 space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground">Default Assignment Grading Mode</label>
-              <select
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                value={form.assignmentGradingMode || 'AUTO_FULL_MARKS'}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    assignmentGradingMode: e.target.value as
-                      | 'AUTO_FULL_MARKS'
-                      | 'CONTENT_BASED'
-                      | 'MANUAL',
-                  })
-                }
-              >
-                <option value="AUTO_FULL_MARKS">Mode A — Automatic Full Marks</option>
-                <option value="CONTENT_BASED">Mode B — Automatic Content-Based Grading</option>
-                <option value="MANUAL">Manual Grading Only</option>
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground">
-                Default Mode B Grading Criteria
-              </label>
-              <textarea
-                rows={2}
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs"
-                value={form.defaultGradingCriteria || ''}
-                onChange={(e) => setForm({ ...form, defaultGradingCriteria: e.target.value })}
+          <CardContent className="space-y-5 text-sm">
+            <label className="flex items-center justify-between gap-4 cursor-pointer">
+              <div>
+                <div className="font-medium">Automatic Full Marks</div>
+                <div className="text-xs text-muted-foreground">
+                  Award maximum marks automatically when a student turns in an assignment.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-primary"
+                checked={form.assignmentsEnabled}
+                onChange={(e) => setForm({ ...form, assignmentsEnabled: e.target.checked })}
               />
-            </div>
+            </label>
 
-            <div className="pt-2 space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground">Late Submission Policy</label>
-              <select
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                value={form.lateSubmissionPolicy}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    lateSubmissionPolicy: e.target.value as 'AWARD_FULL_MARKS' | 'SKIP_LATE',
-                  })
-                }
-              >
-                <option value="AWARD_FULL_MARKS">Award Full Marks to Late Submissions</option>
-                <option value="SKIP_LATE">Skip Late Submissions</option>
-              </select>
-            </div>
+            <label className="flex items-center justify-between gap-4 cursor-pointer">
+              <div>
+                <div className="font-medium">Quiz Score Sync</div>
+                <div className="text-xs text-muted-foreground">
+                  Automatically fetch quiz marks from Google Classroom and Google Forms.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-primary"
+                checked={form.quizzesEnabled}
+                onChange={(e) => setForm({ ...form, quizzesEnabled: e.target.checked })}
+              />
+            </label>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground">Resubmission Policy</label>
-              <select
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                value={form.resubmissionPolicy}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    resubmissionPolicy: e.target.value as
-                      | 'REGRADE_IF_SAME_OR_HIGHER'
-                      | 'SKIP_ALREADY_GRADED',
-                  })
-                }
-              >
-                <option value="SKIP_ALREADY_GRADED">Skip Already Graded Submissions</option>
-                <option value="REGRADE_IF_SAME_OR_HIGHER">Reprocess Resubmissions</option>
-              </select>
-            </div>
+            <label className="flex items-center justify-between gap-4 cursor-pointer">
+              <div>
+                <div className="font-medium">Send Student Result Emails</div>
+                <div className="text-xs text-muted-foreground">
+                  Email students their marks individually from the connected Teacher Gmail account.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-primary"
+                checked={form.emailsEnabled}
+                onChange={(e) => setForm({ ...form, emailsEnabled: e.target.checked })}
+              />
+            </label>
 
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 pt-2">
               <label className="text-xs font-medium text-muted-foreground">
-                Reconciliation Polling Interval (Minutes)
+                Background Sync Interval (Minutes)
               </label>
               <input
                 type="number"
@@ -249,7 +182,15 @@ export function AutomationPage() {
               />
             </div>
 
-            <Button onClick={() => saveMutation.mutate(form)} disabled={saveMutation.isPending}>
+            <Button
+              onClick={() =>
+                saveMutation.mutate({
+                  ...form,
+                  assignmentGradingMode: form.assignmentsEnabled ? 'AUTO_FULL_MARKS' : 'MANUAL',
+                })
+              }
+              disabled={saveMutation.isPending}
+            >
               <Save className="h-4 w-4" /> Save Settings
             </Button>
           </CardContent>
@@ -258,13 +199,13 @@ export function AutomationPage() {
         <Card>
           <CardHeader>
             <CardTitle>Email Templates &amp; Preview</CardTitle>
-            <CardDescription>Customize student result emails before activation.</CardDescription>
+            <CardDescription>Customize student result emails before sending.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 text-sm">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-medium text-muted-foreground">
-                  Assignment Subject Template
+                  Assignment Email Template
                 </label>
                 <Button size="sm" variant="ghost" onClick={() => previewTemplate('ASSIGNMENT')}>
                   <Eye className="h-3.5 w-3.5" /> Preview
@@ -290,7 +231,7 @@ export function AutomationPage() {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-medium text-muted-foreground">
-                  Quiz Subject Template
+                  Quiz Email Template
                 </label>
                 <Button size="sm" variant="ghost" onClick={() => previewTemplate('QUIZ')}>
                   <Eye className="h-3.5 w-3.5" /> Preview

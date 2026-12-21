@@ -1,6 +1,15 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import { EmailStatus, ProcessingState, SubmissionState } from '@autograde/shared';
 
+export interface ISubmissionAttachment {
+  kind: 'DRIVE_FILE' | 'LINK' | 'YOUTUBE_VIDEO';
+  driveFileId?: string;
+  title?: string;
+  url?: string;
+  thumbnailUrl?: string;
+  mimeType?: string;
+}
+
 export interface ISubmission extends Document {
   userId: mongoose.Types.ObjectId;
   courseId: mongoose.Types.ObjectId;
@@ -22,6 +31,8 @@ export interface ISubmission extends Document {
   submittedContentSummary?: string;
   submittedAttachmentTitle?: string;
   submittedAttachmentUrl?: string;
+  attachments?: ISubmissionAttachment[];
+  shortAnswerText?: string;
   teacherApproved?: boolean;
   teacherOverridden?: boolean;
   gradeUpdateStatus: string;
@@ -62,6 +73,20 @@ const SubmissionSchema = new Schema<ISubmission>(
     submittedContentSummary: { type: String },
     submittedAttachmentTitle: { type: String },
     submittedAttachmentUrl: { type: String },
+    attachments: {
+      type: [
+        {
+          kind: { type: String, enum: ['DRIVE_FILE', 'LINK', 'YOUTUBE_VIDEO'], required: true },
+          driveFileId: { type: String },
+          title: { type: String },
+          url: { type: String },
+          thumbnailUrl: { type: String },
+          mimeType: { type: String },
+        },
+      ],
+      default: [],
+    },
+    shortAnswerText: { type: String },
     teacherApproved: { type: Boolean, default: false },
     teacherOverridden: { type: Boolean, default: false },
     gradeUpdateStatus: { type: String, default: 'PENDING' },
