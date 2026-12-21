@@ -10,6 +10,21 @@ export const GoogleServiceRole = {
 } as const;
 export type GoogleServiceRole = (typeof GoogleServiceRole)[keyof typeof GoogleServiceRole];
 
+export const GoogleAccountRole = {
+  DEVELOPER: 'DEVELOPER',
+  TEACHER: 'TEACHER',
+  OPERATOR: 'OPERATOR',
+} as const;
+export type GoogleAccountRole = (typeof GoogleAccountRole)[keyof typeof GoogleAccountRole];
+
+export const AssignmentGradingMode = {
+  AUTO_FULL_MARKS: 'AUTO_FULL_MARKS',
+  CONTENT_BASED: 'CONTENT_BASED',
+  MANUAL: 'MANUAL',
+} as const;
+export type AssignmentGradingMode =
+  (typeof AssignmentGradingMode)[keyof typeof AssignmentGradingMode];
+
 export const ConnectionHealth = {
   HEALTHY: 'HEALTHY',
   EXPIRING_SOON: 'EXPIRING_SOON',
@@ -45,6 +60,7 @@ export type SubmissionState = (typeof SubmissionState)[keyof typeof SubmissionSt
 
 export const ProcessingState = {
   PENDING: 'PENDING',
+  PENDING_TEACHER_REVIEW: 'PENDING_TEACHER_REVIEW',
   GRADED_AND_RETURNED: 'GRADED_AND_RETURNED',
   QUIZ_SCORE_FETCHED: 'QUIZ_SCORE_FETCHED',
   EMAIL_ONLY_PROCESSED: 'EMAIL_ONLY_PROCESSED',
@@ -86,6 +102,13 @@ export const AutomationSettingsSchema = z.object({
   quizzesEnabled: z.boolean().default(true),
   emailsEnabled: z.boolean().default(true),
   isPaused: z.boolean().default(false),
+  assignmentGradingMode: z
+    .enum(['AUTO_FULL_MARKS', 'CONTENT_BASED', 'MANUAL'])
+    .default('AUTO_FULL_MARKS'),
+  requireApprovalBeforePublish: z.boolean().default(true),
+  defaultGradingCriteria: z
+    .string()
+    .default('Evaluate completeness, accuracy, clarity, and alignment with assignment instructions.'),
   fullMarksPolicyEnabled: z.boolean().default(true),
   lateSubmissionPolicy: z.enum(['AWARD_FULL_MARKS', 'SKIP_LATE']).default('AWARD_FULL_MARKS'),
   resubmissionPolicy: z

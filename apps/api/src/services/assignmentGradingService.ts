@@ -1,6 +1,7 @@
 import { google, classroom_v1 } from 'googleapis';
 import mongoose from 'mongoose';
 import {
+  AssignmentGradingMode,
   CompatibilityStatus,
   CourseworkKind,
   GoogleServiceRole,
@@ -14,6 +15,7 @@ import {
   SubmissionModel,
   SystemLogModel,
 } from '../models';
+import { contentGradingService } from './contentGradingService';
 import { getAuthorizedOAuthClient } from './googleAuthService';
 import { logger } from '../utils/logger';
 
@@ -156,15 +158,19 @@ export class AssignmentGradingService {
           continue;
         }
 
-        // 3. Already graded with full marks and returned -> prevent duplicate updates
+        const effectiveMode = cw.gradingMode ?? settings.assignmentGradingMode ?? AssignmentGradingMode.AUTO_FULL_MARKS;
+
+        if (effectiveMode === AssignmentGradingMode.MANUAL) {
+          summary.skipped++;
+          continue;
+        }
+
+        // 3. Already graded and returned -> prevent duplicate updates
         if (
-          sub.assignedGrade === targetGrade &&
+          sub.processingState === ProcessingState.GRADED_AND_RETURNED &&
           sub.submissionState === SubmissionState.RETURNED &&
           settings.resubmissionPolicy === 'SKIP_ALREADY_GRADED'
         ) {
-          sub.obtainedPoints = targetGrade;
-          sub.processingState = ProcessingState.GRADED_AND_RETURNED;
-          await sub.save();
           summary.skipped++;
           continue;
         }
@@ -173,7 +179,8 @@ export class AssignmentGradingService {
         if (
           sub.assignedGrade !== undefined &&
           sub.assignedGrade !== null &&
-          sub.assignedGrade !== targetGrade
+          !sub.teacherOverridden &&
+          (effectiveMode === AssignmentGradingMode.CONTENT_BASED || sub.assignedGrade !== targetGrade)
         ) {
           sub.processingState = ProcessingState.SKIPPED_MANUAL_GRADE;
           sub.obtainedPoints = sub.assignedGrade;
@@ -199,6 +206,55 @@ export class AssignmentGradingService {
           });
           summary.skipped++;
           continue;
+        }
+
+        // MODE B: Content-Based Grading
+        let gradeToAssign = targetGrade;
+        if (effectiveMode === AssignmentGradingMode.CONTENT_BASED) {
+          if (sub.processingState === ProcessingState.PENDING_TEACHER_REVIEW && !sub.teacherApproved) {
+            summary.skipped++;
+            continue;
+          }
+
+          if (!sub.teacherApproved) {
+            const criteria = cw.gradingCriteria || settings.defaultGradingCriteria;
+            let liveSubmissionData: classroom_v1.Schema$StudentSubmission | null = null;
+            try {
+              const fetched = await classroom.courses.courseWork.studentSubmissions.get({
+                courseId: cw.googleCourseId,
+                courseWorkId: cw.googleCourseWorkId,
+                id: sub.googleSubmissionId,
+              });
+              liveSubmissionData = fetched.data;
+            } catch {
+              liveSubmissionData = null;
+            }
+
+            const evalResult = contentGradingService.evaluateSubmission(
+              liveSubmissionData,
+              sub,
+              cw,
+              criteria
+            );
+
+            sub.suggestedGrade = evalResult.suggestedGrade;
+            sub.gradingFeedback = evalResult.feedback;
+            sub.submittedAttachmentTitle = evalResult.attachmentTitle;
+            sub.submittedAttachmentUrl = evalResult.attachmentUrl;
+            sub.submittedContentSummary = evalResult.contentSummary;
+
+            if (settings.requireApprovalBeforePublish) {
+              sub.processingState = ProcessingState.PENDING_TEACHER_REVIEW;
+              sub.gradeUpdateStatus = 'AWAITING_TEACHER_APPROVAL';
+              await sub.save();
+              summary.skipped++;
+              continue;
+            }
+
+            gradeToAssign = evalResult.suggestedGrade;
+          } else {
+            gradeToAssign = sub.suggestedGrade ?? targetGrade;
+          }
         }
 
         // 5. Check Classroom API compatibility
@@ -227,8 +283,8 @@ export class AssignmentGradingService {
             id: sub.googleSubmissionId,
             updateMask: 'assignedGrade,draftGrade',
             requestBody: {
-              assignedGrade: targetGrade,
-              draftGrade: targetGrade,
+              assignedGrade: gradeToAssign,
+              draftGrade: gradeToAssign,
             },
           });
 
@@ -249,9 +305,9 @@ export class AssignmentGradingService {
           const verifiedGrade = verified.data.assignedGrade;
           const verifiedState = verified.data.state as SubmissionState;
 
-          if (verifiedGrade !== targetGrade || verifiedState !== SubmissionState.RETURNED) {
+          if (verifiedGrade !== gradeToAssign || verifiedState !== SubmissionState.RETURNED) {
             throw new Error(
-              `Verification mismatch: expected grade=${targetGrade}, state=RETURNED; got grade=${verifiedGrade}, state=${verifiedState}`
+              `Verification mismatch: expected grade=${gradeToAssign}, state=RETURNED; got grade=${verifiedGrade}, state=${verifiedState}`
             );
           }
 
@@ -343,6 +399,91 @@ export class AssignmentGradingService {
     });
 
     return summary;
+  }
+
+  /**
+   * Allows a teacher to approve a Mode B suggested grade or manually override a submission grade.
+   */
+  async approveOrOverrideGrade(params: {
+    userId: mongoose.Types.ObjectId | string;
+    submissionId: mongoose.Types.ObjectId | string;
+    grade: number;
+    feedback?: string;
+    isOverride: boolean;
+    classroomClientOverride?: classroom_v1.Classroom;
+  }) {
+    const sub = await SubmissionModel.findOne({ _id: params.submissionId, userId: params.userId });
+    if (!sub) throw new Error('Submission not found');
+    const cw = await CourseworkModel.findById(sub.courseworkId);
+    if (!cw) throw new Error('Coursework not found');
+
+    sub.suggestedGrade = params.grade;
+    if (params.feedback !== undefined) {
+      sub.gradingFeedback = params.feedback;
+    }
+    sub.teacherApproved = true;
+    sub.teacherOverridden = params.isOverride;
+
+    let classroom = params.classroomClientOverride;
+    if (!classroom) {
+      try {
+        const { client } = await getAuthorizedOAuthClient(params.userId, GoogleServiceRole.CLASSROOM);
+        classroom = google.classroom({ version: 'v1', auth: client });
+      } catch {
+        classroom = undefined;
+      }
+    }
+
+    if (classroom && cw.compatibilityStatus !== CompatibilityStatus.UNSUPPORTED_PERMISSION_DENIED) {
+      await classroom.courses.courseWork.studentSubmissions.patch({
+        courseId: cw.googleCourseId,
+        courseWorkId: cw.googleCourseWorkId,
+        id: sub.googleSubmissionId,
+        updateMask: 'assignedGrade,draftGrade',
+        requestBody: {
+          assignedGrade: params.grade,
+          draftGrade: params.grade,
+        },
+      });
+      await classroom.courses.courseWork.studentSubmissions.return({
+        courseId: cw.googleCourseId,
+        courseWorkId: cw.googleCourseWorkId,
+        id: sub.googleSubmissionId,
+        requestBody: {},
+      });
+      sub.submissionState = SubmissionState.RETURNED;
+      sub.gradeUpdateStatus = 'SUCCESS';
+      sub.processingState = ProcessingState.GRADED_AND_RETURNED;
+    } else {
+      sub.gradeUpdateStatus = 'APPROVED_LOCAL_ONLY';
+      sub.processingState = ProcessingState.EMAIL_ONLY_PROCESSED;
+    }
+
+    sub.assignedGrade = params.grade;
+    sub.obtainedPoints = params.grade;
+    sub.lastProcessedAt = new Date();
+    await sub.save();
+
+    await GradingLogModel.create({
+      userId: params.userId,
+      courseId: cw.courseId,
+      courseworkId: cw._id,
+      submissionId: sub._id,
+      googleCourseId: cw.googleCourseId,
+      googleCourseWorkId: cw.googleCourseWorkId,
+      googleSubmissionId: sub.googleSubmissionId,
+      studentId: sub.studentId,
+      studentEmail: sub.studentEmail,
+      studentName: sub.studentName,
+      action: 'GRADE_UPDATED',
+      newGrade: params.grade,
+      maxPoints: cw.maxPoints,
+      returnedInClassroom: sub.submissionState === SubmissionState.RETURNED,
+      verifiedAfterUpdate: true,
+      metadata: { isOverride: params.isOverride, feedback: params.feedback },
+    });
+
+    return sub;
   }
 }
 

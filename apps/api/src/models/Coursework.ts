@@ -1,5 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
-import { CompatibilityStatus, CourseworkKind } from '@autograde/shared';
+import { AssignmentGradingMode, CompatibilityStatus, CourseworkKind } from '@autograde/shared';
 
 export interface ICoursework extends Document {
   userId: mongoose.Types.ObjectId;
@@ -10,6 +10,8 @@ export interface ICoursework extends Document {
   description?: string;
   workType: string;
   kind: CourseworkKind;
+  gradingMode?: AssignmentGradingMode;
+  gradingCriteria?: string;
   state: string;
   maxPoints: number;
   dueDate?: Date;
@@ -38,6 +40,11 @@ const CourseworkSchema = new Schema<ICoursework>(
       enum: Object.values(CourseworkKind),
       default: CourseworkKind.ASSIGNMENT,
     },
+    gradingMode: {
+      type: String,
+      enum: Object.values(AssignmentGradingMode),
+    },
+    gradingCriteria: { type: String },
     state: { type: String, default: 'PUBLISHED' },
     maxPoints: { type: Number, default: 0 },
     dueDate: { type: Date },

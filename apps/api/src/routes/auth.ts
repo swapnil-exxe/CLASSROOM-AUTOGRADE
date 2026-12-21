@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { Router, Request, Response } from 'express';
-import { GoogleServiceRole } from '@autograde/shared';
+import { GoogleAccountRole, GoogleServiceRole } from '@autograde/shared';
 import { env } from '../config/env';
 import { requireAuth } from '../middleware/auth';
 import { AutomationSettingsModel, GoogleConnectionModel, UserModel } from '../models';
@@ -69,9 +69,15 @@ router.get('/google/:purpose/start', (req: Request, res: Response) => {
     return;
   }
 
+  const accountRoleParam = String(req.query.accountRole || 'TEACHER').toUpperCase();
+  const accountRole = ['DEVELOPER', 'TEACHER', 'OPERATOR'].includes(accountRoleParam)
+    ? (accountRoleParam as GoogleAccountRole)
+    : GoogleAccountRole.TEACHER;
+
   const state = crypto.randomBytes(24).toString('hex');
   req.session.oauthState = state;
   req.session.oauthPurpose = purpose;
+  req.session.oauthAccountRole = accountRole;
 
   const url = buildAuthorizationUrl(purpose, state);
   res.json({ url });
@@ -134,13 +140,16 @@ async function handleOAuthCallback(
 
     const serviceRole =
       purpose === 'CLASSROOM' ? GoogleServiceRole.CLASSROOM : GoogleServiceRole.GMAIL;
+    const accountRole = req.session.oauthAccountRole ?? GoogleAccountRole.TEACHER;
 
     await upsertGoogleConnection({
       userId: req.session.userId,
+      accountRole,
       serviceRole,
       email: profile.email,
       name: profile.name,
       subjectId: profile.subjectId,
+      accessToken: profile.tokens.access_token,
       refreshToken: profile.tokens.refresh_token,
       expiryDate: profile.tokens.expiry_date,
       scopes: profile.scopes,
@@ -148,6 +157,7 @@ async function handleOAuthCallback(
 
     req.session.oauthState = undefined;
     req.session.oauthPurpose = undefined;
+    req.session.oauthAccountRole = undefined;
 
     res.redirect(
       `${env.FRONTEND_URL}/connections?connected=${serviceRole.toLowerCase()}`
@@ -167,15 +177,40 @@ router.get('/google/gmail/callback', (req, res) => handleOAuthCallback(req, res,
 router.get('/connections', requireAuth, async (req: Request, res: Response) => {
   const userId = req.session.userId!;
   const connections = await GoogleConnectionModel.find({ userId })
-    .select('-encryptedRefreshToken')
+    .select('-encryptedRefreshToken -encryptedAccessToken')
     .lean();
 
-  const classroom = connections.find((c) => c.serviceRole === GoogleServiceRole.CLASSROOM);
-  const gmail = connections.find((c) => c.serviceRole === GoogleServiceRole.GMAIL);
+  const findConn = (accountRole: GoogleAccountRole, serviceRole: GoogleServiceRole) =>
+    connections.find((c) => c.accountRole === accountRole && c.serviceRole === serviceRole) ?? {
+      connected: false,
+      accountRole,
+      serviceRole,
+      health: 'DISCONNECTED',
+      scopes: [],
+    };
+
+  const classroom =
+    connections.find((c) => c.serviceRole === GoogleServiceRole.CLASSROOM && !c.isRevoked) ??
+    findConn(GoogleAccountRole.TEACHER, GoogleServiceRole.CLASSROOM);
+  const gmail =
+    connections.find((c) => c.serviceRole === GoogleServiceRole.GMAIL && !c.isRevoked) ??
+    findConn(GoogleAccountRole.TEACHER, GoogleServiceRole.GMAIL);
 
   res.json({
-    classroom: classroom ?? { connected: false, serviceRole: GoogleServiceRole.CLASSROOM, health: 'DISCONNECTED', scopes: [] },
-    gmail: gmail ?? { connected: false, serviceRole: GoogleServiceRole.GMAIL, health: 'DISCONNECTED', scopes: [] },
+    classroom,
+    gmail,
+    accounts: {
+      developer: {
+        classroom: findConn(GoogleAccountRole.DEVELOPER, GoogleServiceRole.CLASSROOM),
+      },
+      operator: {
+        classroom: findConn(GoogleAccountRole.OPERATOR, GoogleServiceRole.CLASSROOM),
+      },
+      teacher: {
+        classroom: findConn(GoogleAccountRole.TEACHER, GoogleServiceRole.CLASSROOM),
+        gmail: findConn(GoogleAccountRole.TEACHER, GoogleServiceRole.GMAIL),
+      },
+    },
   });
 });
 
@@ -185,7 +220,14 @@ router.post('/connections/:role/health', requireAuth, async (req: Request, res: 
     res.status(400).json({ error: 'Invalid service role' });
     return;
   }
-  const result = await checkConnectionHealth(req.session.userId!, roleParam as GoogleServiceRole);
+  const accountRole = req.query.accountRole
+    ? (String(req.query.accountRole).toUpperCase() as GoogleAccountRole)
+    : undefined;
+  const result = await checkConnectionHealth(
+    req.session.userId!,
+    roleParam as GoogleServiceRole,
+    accountRole
+  );
   res.json(result);
 });
 
@@ -195,7 +237,14 @@ router.delete('/connections/:role', requireAuth, async (req: Request, res: Respo
     res.status(400).json({ error: 'Invalid service role' });
     return;
   }
-  await disconnectGoogleConnection(req.session.userId!, roleParam as GoogleServiceRole);
+  const accountRole = req.query.accountRole
+    ? (String(req.query.accountRole).toUpperCase() as GoogleAccountRole)
+    : undefined;
+  await disconnectGoogleConnection(
+    req.session.userId!,
+    roleParam as GoogleServiceRole,
+    accountRole
+  );
   res.json({ success: true });
 });
 

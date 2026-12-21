@@ -11,6 +11,9 @@ interface SettingsDoc {
   quizzesEnabled: boolean;
   emailsEnabled: boolean;
   isPaused: boolean;
+  assignmentGradingMode: 'AUTO_FULL_MARKS' | 'CONTENT_BASED' | 'MANUAL';
+  requireApprovalBeforePublish: boolean;
+  defaultGradingCriteria: string;
   fullMarksPolicyEnabled: boolean;
   lateSubmissionPolicy: 'AWARD_FULL_MARKS' | 'SKIP_LATE';
   resubmissionPolicy: 'REGRADE_IF_SAME_OR_HIGHER' | 'SKIP_ALREADY_GRADED';
@@ -138,6 +141,10 @@ export function AutomationPage() {
               { key: 'quizzesEnabled', label: 'Enable Quiz Score Synchronization' },
               { key: 'emailsEnabled', label: 'Enable Automatic Student Gmail Delivery' },
               {
+                key: 'requireApprovalBeforePublish',
+                label: 'Require Teacher Approval Before Publishing Mode B Grades',
+              },
+              {
                 key: 'allowEmailOnlyFallbackForUnsupported',
                 label: 'Allow Email-Only Fallback for Unsupported External Assignments',
               },
@@ -156,6 +163,39 @@ export function AutomationPage() {
                 />
               </label>
             ))}
+
+            <div className="pt-2 space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">Default Assignment Grading Mode</label>
+              <select
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                value={form.assignmentGradingMode || 'AUTO_FULL_MARKS'}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    assignmentGradingMode: e.target.value as
+                      | 'AUTO_FULL_MARKS'
+                      | 'CONTENT_BASED'
+                      | 'MANUAL',
+                  })
+                }
+              >
+                <option value="AUTO_FULL_MARKS">Mode A — Automatic Full Marks</option>
+                <option value="CONTENT_BASED">Mode B — Automatic Content-Based Grading</option>
+                <option value="MANUAL">Manual Grading Only</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                Default Mode B Grading Criteria
+              </label>
+              <textarea
+                rows={2}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs"
+                value={form.defaultGradingCriteria || ''}
+                onChange={(e) => setForm({ ...form, defaultGradingCriteria: e.target.value })}
+              />
+            </div>
 
             <div className="pt-2 space-y-1.5">
               <label className="text-xs font-medium text-muted-foreground">Late Submission Policy</label>

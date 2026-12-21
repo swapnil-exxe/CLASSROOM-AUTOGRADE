@@ -6,6 +6,9 @@ export interface IAutomationSettings extends Document {
   quizzesEnabled: boolean;
   emailsEnabled: boolean;
   isPaused: boolean;
+  assignmentGradingMode: 'AUTO_FULL_MARKS' | 'CONTENT_BASED' | 'MANUAL';
+  requireApprovalBeforePublish: boolean;
+  defaultGradingCriteria: string;
   fullMarksPolicyEnabled: boolean;
   lateSubmissionPolicy: 'AWARD_FULL_MARKS' | 'SKIP_LATE';
   resubmissionPolicy: 'REGRADE_IF_SAME_OR_HIGHER' | 'SKIP_ALREADY_GRADED';
@@ -30,6 +33,17 @@ const AutomationSettingsSchema = new Schema<IAutomationSettings>(
     quizzesEnabled: { type: Boolean, default: true },
     emailsEnabled: { type: Boolean, default: true },
     isPaused: { type: Boolean, default: false },
+    assignmentGradingMode: {
+      type: String,
+      enum: ['AUTO_FULL_MARKS', 'CONTENT_BASED', 'MANUAL'],
+      default: 'AUTO_FULL_MARKS',
+    },
+    requireApprovalBeforePublish: { type: Boolean, default: true },
+    defaultGradingCriteria: {
+      type: String,
+      default:
+        'Evaluate completeness, accuracy, clarity, and alignment with assignment instructions.',
+    },
     fullMarksPolicyEnabled: { type: Boolean, default: true },
     lateSubmissionPolicy: {
       type: String,

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link2, Mail, RefreshCw, Unplug, ShieldCheck, AlertCircle } from 'lucide-react';
+import { Link2, Mail, RefreshCw, Unplug, ShieldCheck, AlertCircle, UserCog, GraduationCap, Code2 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -8,6 +8,7 @@ import { apiFetch } from '@/lib/api';
 
 interface ConnectionInfo {
   connected?: boolean;
+  accountRole?: 'DEVELOPER' | 'OPERATOR' | 'TEACHER';
   serviceRole: 'CLASSROOM' | 'GMAIL';
   googleAccountEmail?: string;
   email?: string;
@@ -18,32 +19,43 @@ interface ConnectionInfo {
   lastError?: string;
 }
 
+interface ConnectionsResponse {
+  classroom: ConnectionInfo;
+  gmail: ConnectionInfo;
+  accounts?: {
+    developer: { classroom: ConnectionInfo };
+    operator: { classroom: ConnectionInfo };
+    teacher: { classroom: ConnectionInfo; gmail: ConnectionInfo };
+  };
+}
+
 export function ConnectionsPage() {
   const queryClient = useQueryClient();
   const [actionError, setActionError] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['connections'],
-    queryFn: () =>
-      apiFetch<{ classroom: ConnectionInfo; gmail: ConnectionInfo }>('/api/auth/connections'),
+    queryFn: () => apiFetch<ConnectionsResponse>('/api/auth/connections'),
   });
 
   const healthMutation = useMutation({
-    mutationFn: (role: 'CLASSROOM' | 'GMAIL') =>
-      apiFetch(`/api/auth/connections/${role}/health`, { method: 'POST' }),
+    mutationFn: ({ role, accountRole }: { role: 'CLASSROOM' | 'GMAIL'; accountRole: string }) =>
+      apiFetch(`/api/auth/connections/${role}/health?accountRole=${accountRole}`, { method: 'POST' }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['connections'] }),
   });
 
   const disconnectMutation = useMutation({
-    mutationFn: (role: 'CLASSROOM' | 'GMAIL') =>
-      apiFetch(`/api/auth/connections/${role}`, { method: 'DELETE' }),
+    mutationFn: ({ role, accountRole }: { role: 'CLASSROOM' | 'GMAIL'; accountRole: string }) =>
+      apiFetch(`/api/auth/connections/${role}?accountRole=${accountRole}`, { method: 'DELETE' }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['connections'] }),
   });
 
-  const startOAuth = async (purpose: 'CLASSROOM' | 'GMAIL') => {
+  const startOAuth = async (purpose: 'CLASSROOM' | 'GMAIL', accountRole: 'DEVELOPER' | 'OPERATOR' | 'TEACHER') => {
     setActionError(null);
     try {
-      const { url } = await apiFetch<{ url: string }>(`/api/auth/google/${purpose.toLowerCase()}/start`);
+      const { url } = await apiFetch<{ url: string }>(
+        `/api/auth/google/${purpose.toLowerCase()}/start?accountRole=${accountRole}`
+      );
       window.location.href = url;
     } catch (err: unknown) {
       setActionError(err instanceof Error ? err.message : 'Unable to start OAuth flow');
@@ -55,7 +67,8 @@ export function ConnectionsPage() {
   const renderCard = (
     title: string,
     description: string,
-    role: 'CLASSROOM' | 'GMAIL',
+    accountRole: 'DEVELOPER' | 'OPERATOR' | 'TEACHER',
+    serviceRole: 'CLASSROOM' | 'GMAIL',
     conn?: ConnectionInfo,
     icon?: React.ReactNode
   ) => {
@@ -63,7 +76,7 @@ export function ConnectionsPage() {
     const isConnected = Boolean(email) && conn?.health !== 'DISCONNECTED';
 
     return (
-      <Card>
+      <Card key={`${accountRole}-${serviceRole}`}>
         <CardHeader>
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -77,7 +90,7 @@ export function ConnectionsPage() {
               variant={
                 conn?.health === 'HEALTHY'
                   ? 'success'
-                  : conn?.health === 'DISCONNECTED'
+                  : conn?.health === 'DISCONNECTED' || !conn?.health
                     ? 'warning'
                     : 'destructive'
               }
@@ -91,6 +104,10 @@ export function ConnectionsPage() {
             <div className="flex justify-between">
               <span className="text-muted-foreground">Connected Account</span>
               <span className="font-medium">{email || 'Not connected'}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Permission Type</span>
+              <span className="font-mono text-xs">{serviceRole}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Last Token Check</span>
@@ -125,22 +142,22 @@ export function ConnectionsPage() {
           )}
 
           <div className="flex flex-wrap gap-2 pt-2">
-            <Button onClick={() => startOAuth(role)}>
+            <Button onClick={() => startOAuth(serviceRole, accountRole)}>
               <Link2 className="h-4 w-4" />
-              {isConnected ? `Reconnect ${role === 'CLASSROOM' ? 'Classroom' : 'Gmail'}` : `Connect ${role === 'CLASSROOM' ? 'Google Classroom' : 'Teacher Gmail'}`}
+              {isConnected ? 'Reconnect' : 'Connect'}
             </Button>
             {isConnected && (
               <>
                 <Button
                   variant="outline"
-                  onClick={() => healthMutation.mutate(role)}
+                  onClick={() => healthMutation.mutate({ role: serviceRole, accountRole })}
                   disabled={healthMutation.isPending}
                 >
                   <RefreshCw className="h-4 w-4" /> Check Health
                 </Button>
                 <Button
                   variant="destructive"
-                  onClick={() => disconnectMutation.mutate(role)}
+                  onClick={() => disconnectMutation.mutate({ role: serviceRole, accountRole })}
                   disabled={disconnectMutation.isPending}
                 >
                   <Unplug className="h-4 w-4" /> Disconnect
@@ -158,7 +175,7 @@ export function ConnectionsPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Google Connections</h1>
         <p className="text-sm text-muted-foreground">
-          Authorize Google Classroom and Teacher Gmail via OAuth 2.0 offline access. Separate Google identities for Classroom and Gmail are supported.
+          Independent OAuth 2.0 authorizations for Teacher (Classroom + Gmail), Operator (Classroom co-teacher), and Developer (admin/testing).
         </p>
       </div>
 
@@ -170,18 +187,36 @@ export function ConnectionsPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {renderCard(
-          'Google Classroom',
-          'Course discovery, student rosters, assignment grading, Forms quiz scores, and Pub/Sub watches.',
+          'Teacher — Google Classroom',
+          'Course owner account for Classroom sync, grading, and Forms quiz retrieval.',
+          'TEACHER',
           'CLASSROOM',
-          data?.classroom,
-          <Link2 className="h-5 w-5 text-primary" />
+          data?.accounts?.teacher.classroom ?? data?.classroom,
+          <GraduationCap className="h-5 w-5 text-primary" />
         )}
         {renderCard(
-          'Teacher Gmail',
-          'Sends individual student assignment and quiz result emails directly from the teacher account.',
+          'Teacher — Gmail Sender',
+          'Official sender of all student assignment and quiz result emails.',
+          'TEACHER',
           'GMAIL',
-          data?.gmail,
+          data?.accounts?.teacher.gmail ?? data?.gmail,
           <Mail className="h-5 w-5 text-primary" />
+        )}
+        {renderCard(
+          'Operator — Google Classroom',
+          'Co-teacher personal Gmail account for Classroom integration & monitoring.',
+          'OPERATOR',
+          'CLASSROOM',
+          data?.accounts?.operator.classroom,
+          <UserCog className="h-5 w-5 text-primary" />
+        )}
+        {renderCard(
+          'Developer — Google Classroom',
+          'Cloud project owner account for initial integration & diagnostics.',
+          'DEVELOPER',
+          'CLASSROOM',
+          data?.accounts?.developer.classroom,
+          <Code2 className="h-5 w-5 text-primary" />
         )}
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { google, Auth } from 'googleapis';
-import { ConnectionHealth, GoogleServiceRole } from '@autograde/shared';
+import { ConnectionHealth, GoogleAccountRole, GoogleServiceRole } from '@autograde/shared';
 import mongoose from 'mongoose';
 import { env } from '../config/env';
 import { GoogleConnectionModel, IGoogleConnection, SystemLogModel } from '../models';
@@ -97,16 +97,20 @@ export async function exchangeCodeAndFetchProfile(
 
 export async function upsertGoogleConnection(params: {
   userId: mongoose.Types.ObjectId | string;
+  accountRole?: GoogleAccountRole;
   serviceRole: GoogleServiceRole;
   email: string;
   name?: string;
   subjectId: string;
+  accessToken?: string | null;
   refreshToken?: string | null;
   expiryDate?: number | null;
   scopes: string[];
 }): Promise<IGoogleConnection> {
+  const accountRole = params.accountRole ?? GoogleAccountRole.TEACHER;
   const existing = await GoogleConnectionModel.findOne({
     userId: params.userId,
+    accountRole,
     serviceRole: params.serviceRole,
   });
 
@@ -119,14 +123,18 @@ export async function upsertGoogleConnection(params: {
   const encryptedRefreshToken = params.refreshToken
     ? encryptSecret(params.refreshToken)
     : existing!.encryptedRefreshToken;
+  const encryptedAccessToken = params.accessToken
+    ? encryptSecret(params.accessToken)
+    : existing?.encryptedAccessToken;
 
   const doc = await GoogleConnectionModel.findOneAndUpdate(
-    { userId: params.userId, serviceRole: params.serviceRole },
+    { userId: params.userId, accountRole, serviceRole: params.serviceRole },
     {
       $set: {
         googleAccountEmail: params.email,
         googleAccountName: params.name,
         googleSubjectId: params.subjectId,
+        encryptedAccessToken,
         encryptedRefreshToken,
         accessTokenExpiresAt: params.expiryDate ? new Date(params.expiryDate) : undefined,
         scopes: params.scopes,
@@ -144,8 +152,8 @@ export async function upsertGoogleConnection(params: {
     userId: params.userId,
     level: 'INFO',
     category: 'OAUTH',
-    message: `Connected Google ${params.serviceRole} account (${params.email})`,
-    details: { serviceRole: params.serviceRole, scopesCount: params.scopes.length },
+    message: `Connected ${accountRole} Google ${params.serviceRole} account (${params.email})`,
+    details: { accountRole, serviceRole: params.serviceRole, scopesCount: params.scopes.length },
   });
 
   return doc;
@@ -157,13 +165,40 @@ export async function upsertGoogleConnection(params: {
  */
 export async function getAuthorizedOAuthClient(
   userId: mongoose.Types.ObjectId | string,
-  serviceRole: GoogleServiceRole
+  serviceRole: GoogleServiceRole,
+  accountRoleOverride?: GoogleAccountRole
 ): Promise<{ client: Auth.OAuth2Client; connection: IGoogleConnection }> {
-  const connection = await GoogleConnectionModel.findOne({
-    userId,
-    serviceRole,
-    isRevoked: false,
-  });
+  let connection: IGoogleConnection | null = null;
+
+  if (accountRoleOverride) {
+    connection = await GoogleConnectionModel.findOne({
+      userId,
+      accountRole: accountRoleOverride,
+      serviceRole,
+      isRevoked: false,
+    });
+  } else {
+    const candidates = await GoogleConnectionModel.find({
+      userId,
+      serviceRole,
+      isRevoked: false,
+    });
+    const priority: GoogleAccountRole[] = [
+      GoogleAccountRole.TEACHER,
+      GoogleAccountRole.OPERATOR,
+      GoogleAccountRole.DEVELOPER,
+    ];
+    for (const role of priority) {
+      const found = candidates.find((c) => c.accountRole === role);
+      if (found) {
+        connection = found;
+        break;
+      }
+    }
+    if (!connection && candidates.length > 0) {
+      connection = candidates[0];
+    }
+  }
 
   if (!connection) {
     throw new Error(`No active ${serviceRole} Google connection found`);
@@ -218,9 +253,12 @@ export async function getAuthorizedOAuthClient(
 
 export async function disconnectGoogleConnection(
   userId: mongoose.Types.ObjectId | string,
-  serviceRole: GoogleServiceRole
+  serviceRole: GoogleServiceRole,
+  accountRole?: GoogleAccountRole
 ): Promise<void> {
-  const connection = await GoogleConnectionModel.findOne({ userId, serviceRole });
+  const query: Record<string, unknown> = { userId, serviceRole };
+  if (accountRole) query.accountRole = accountRole;
+  const connection = await GoogleConnectionModel.findOne(query);
   if (!connection) return;
 
   try {
@@ -245,12 +283,14 @@ export async function disconnectGoogleConnection(
 
 export async function checkConnectionHealth(
   userId: mongoose.Types.ObjectId | string,
-  serviceRole: GoogleServiceRole
+  serviceRole: GoogleServiceRole,
+  accountRole?: GoogleAccountRole
 ) {
   try {
-    const { connection } = await getAuthorizedOAuthClient(userId, serviceRole);
+    const { connection } = await getAuthorizedOAuthClient(userId, serviceRole, accountRole);
     return {
       connected: true,
+      accountRole: connection.accountRole,
       serviceRole,
       email: connection.googleAccountEmail,
       name: connection.googleAccountName,
@@ -260,7 +300,9 @@ export async function checkConnectionHealth(
       lastRefreshedAt: connection.lastRefreshedAt,
     };
   } catch (err: unknown) {
-    const existing = await GoogleConnectionModel.findOne({ userId, serviceRole });
+    const query: Record<string, unknown> = { userId, serviceRole };
+    if (accountRole) query.accountRole = accountRole;
+    const existing = await GoogleConnectionModel.findOne(query);
     if (!existing) {
       return {
         connected: false,

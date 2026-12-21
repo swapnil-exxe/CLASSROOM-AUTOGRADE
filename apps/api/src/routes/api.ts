@@ -26,6 +26,7 @@ import {
 import { assignmentGradingService } from '../services/assignmentGradingService';
 import { buildResponsiveHtmlEmail } from '../services/gmailService';
 import { pubsubService } from '../services/pubsubService';
+import { queueService } from '../services/queueService';
 import { workerService } from '../services/workerService';
 
 const router = Router();
@@ -58,7 +59,10 @@ router.get('/overview', async (req: Request, res: Response) => {
     }),
     StudentModel.countDocuments({ userId }),
     SubmissionModel.countDocuments({ userId }),
-    SubmissionModel.countDocuments({ userId, processingState: ProcessingState.PENDING }),
+    SubmissionModel.countDocuments({
+      userId,
+      processingState: { $in: [ProcessingState.PENDING, ProcessingState.PENDING_TEACHER_REVIEW] },
+    }),
     SubmissionModel.countDocuments({
       userId,
       processingState: ProcessingState.GRADED_AND_RETURNED,
@@ -183,6 +187,60 @@ router.post('/assignments/:id/compatibility', async (req: Request, res: Response
     res.json(result);
   } catch (err: unknown) {
     res.status(400).json({ error: err instanceof Error ? err.message : 'Diagnostic failed' });
+  }
+});
+
+router.get('/assignments/:id/submissions', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const submissions = await SubmissionModel.find({
+    userId,
+    courseworkId: String(req.params.id),
+  })
+    .sort({ updatedAt: -1 })
+    .lean();
+  res.json({ submissions });
+});
+
+router.patch('/assignments/:id/policy', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const { gradingMode, gradingCriteria } = req.body as {
+    gradingMode?: 'AUTO_FULL_MARKS' | 'CONTENT_BASED' | 'MANUAL';
+    gradingCriteria?: string;
+  };
+  const cw = await CourseworkModel.findOneAndUpdate(
+    { _id: String(req.params.id), userId },
+    { $set: { ...(gradingMode ? { gradingMode } : {}), ...(gradingCriteria !== undefined ? { gradingCriteria } : {}) } },
+    { new: true }
+  );
+  if (!cw) {
+    res.status(404).json({ error: 'Assignment not found' });
+    return;
+  }
+  res.json({ assignment: cw });
+});
+
+router.post('/submissions/:submissionId/approve', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const { grade, feedback, isOverride } = req.body as {
+    grade: number;
+    feedback?: string;
+    isOverride?: boolean;
+  };
+  if (typeof grade !== 'number' || Number.isNaN(grade) || grade < 0) {
+    res.status(400).json({ error: 'Valid numeric grade is required' });
+    return;
+  }
+  try {
+    const updated = await assignmentGradingService.approveOrOverrideGrade({
+      userId,
+      submissionId: String(req.params.submissionId),
+      grade,
+      feedback,
+      isOverride: Boolean(isOverride),
+    });
+    res.json({ submission: updated });
+  } catch (err: unknown) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Approval failed' });
   }
 });
 
@@ -331,8 +389,11 @@ router.patch('/settings', async (req: Request, res: Response) => {
 router.post('/automation/sync', async (req: Request, res: Response) => {
   const userId = req.session.userId!;
   try {
-    const result = await workerService.runReconciliationForUser(userId);
-    res.json({ success: true, result });
+    const outcome = await queueService.enqueueSync(
+      { userId, trigger: 'MANUAL' },
+      () => workerService.runReconciliationForUser(userId)
+    );
+    res.json({ success: true, ...outcome });
   } catch (err: unknown) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Manual sync failed' });
   }

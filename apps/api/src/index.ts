@@ -1,11 +1,16 @@
 import { env } from './config/env';
 import { connectDatabase } from './db/connection';
 import { createApp } from './app';
+import { queueService } from './services/queueService';
 import { workerService } from './services/workerService';
 import { logger } from './utils/logger';
 
 async function bootstrap() {
   await connectDatabase();
+
+  queueService.init(async (payload) => {
+    await workerService.runReconciliationForUser(payload.userId);
+  });
 
   const app = createApp();
   const server = app.listen(env.PORT, () => {
@@ -20,8 +25,9 @@ async function bootstrap() {
     });
   }, intervalMs);
 
-  const shutdown = () => {
+  const shutdown = async () => {
     clearInterval(timer);
+    await queueService.close();
     server.close(() => process.exit(0));
   };
 

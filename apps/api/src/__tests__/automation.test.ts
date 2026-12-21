@@ -2,9 +2,11 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
 import {
+  AssignmentGradingMode,
   CompatibilityStatus,
   CourseworkKind,
   EmailStatus,
+  GoogleAccountRole,
   GoogleServiceRole,
   ProcessingState,
   SubmissionState,
@@ -329,5 +331,191 @@ describe('Quiz Automation, Gmail Delivery & Pub/Sub Idempotency', () => {
     expect(first.status).toBe('PROCESSED');
     expect(second.status).toBe('DUPLICATE');
     expect(signalSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('3-Account OAuth, Mode B Content Grading & Quiz Answer-Key Fallback', () => {
+  it('stores independent Developer, Operator, and Teacher Google connections', async () => {
+    const user = await UserModel.create({ email: 'teacher@school.edu', name: 'Pranav Sir' });
+
+    await upsertGoogleConnection({
+      userId: user._id,
+      accountRole: GoogleAccountRole.TEACHER,
+      serviceRole: GoogleServiceRole.GMAIL,
+      email: 'pranav@school.edu',
+      subjectId: 't-1',
+      refreshToken: 't-refresh',
+      scopes: ['https://www.googleapis.com/auth/gmail.send'],
+    });
+    await upsertGoogleConnection({
+      userId: user._id,
+      accountRole: GoogleAccountRole.OPERATOR,
+      serviceRole: GoogleServiceRole.CLASSROOM,
+      email: 'operator@gmail.com',
+      subjectId: 'o-1',
+      refreshToken: 'o-refresh',
+      scopes: ['https://www.googleapis.com/auth/classroom.courses.readonly'],
+    });
+    await upsertGoogleConnection({
+      userId: user._id,
+      accountRole: GoogleAccountRole.DEVELOPER,
+      serviceRole: GoogleServiceRole.CLASSROOM,
+      email: 'dev@gmail.com',
+      subjectId: 'd-1',
+      refreshToken: 'd-refresh',
+      scopes: ['https://www.googleapis.com/auth/classroom.courses.readonly'],
+    });
+
+    const all = await GoogleConnectionModel.find({ userId: user._id });
+    expect(all).toHaveLength(3);
+  });
+
+  it('evaluates Mode B content-based submission for teacher approval and publishes upon approval', async () => {
+    const user = await UserModel.create({ email: 'teacher@school.edu', name: 'Pranav Sir' });
+    await AutomationSettingsModel.create({
+      userId: user._id,
+      assignmentGradingMode: 'CONTENT_BASED',
+      requireApprovalBeforePublish: true,
+    });
+    const course = await CourseModel.create({ userId: user._id, googleCourseId: 'c1', name: 'CS' });
+    const cw = await CourseworkModel.create({
+      userId: user._id,
+      courseId: course._id,
+      googleCourseId: 'c1',
+      googleCourseWorkId: 'cw-mode-b',
+      title: 'Essay on Algorithms',
+      kind: CourseworkKind.ASSIGNMENT,
+      gradingMode: AssignmentGradingMode.CONTENT_BASED,
+      gradingCriteria: 'Algorithms complexity analysis and examples',
+      maxPoints: 10,
+      associatedWithDeveloper: true,
+      compatibilityStatus: CompatibilityStatus.COMPATIBLE,
+    });
+    const sub = await SubmissionModel.create({
+      userId: user._id,
+      courseId: course._id,
+      courseworkId: cw._id,
+      googleCourseId: 'c1',
+      googleCourseWorkId: 'cw-mode-b',
+      googleSubmissionId: 'sub-b1',
+      studentId: 'stu-1',
+      studentName: 'Rahul',
+      submissionState: SubmissionState.TURNED_IN,
+      maxPoints: 10,
+    });
+
+    const patchMock = vi.fn().mockResolvedValue({ data: {} });
+    const returnMock = vi.fn().mockResolvedValue({ data: {} });
+    const mockClassroom: any = {
+      courses: {
+        courseWork: {
+          studentSubmissions: {
+            get: vi.fn().mockResolvedValue({
+              data: {
+                id: 'sub-b1',
+                assignmentSubmission: {
+                  attachments: [{ driveFile: { title: 'Algorithms Essay.docx' } }],
+                },
+              },
+            }),
+            patch: patchMock,
+            return: returnMock,
+          },
+        },
+      },
+    };
+
+    await assignmentGradingService.processPendingAssignments(user._id, mockClassroom);
+    const pendingSub = await SubmissionModel.findById(sub._id);
+    expect(pendingSub?.processingState).toBe(ProcessingState.PENDING_TEACHER_REVIEW);
+    expect(pendingSub?.suggestedGrade).toBeGreaterThan(0);
+    expect(patchMock).not.toHaveBeenCalled();
+
+    // Teacher approves & overrides grade
+    const approved = await assignmentGradingService.approveOrOverrideGrade({
+      userId: user._id,
+      submissionId: sub._id,
+      grade: 9,
+      isOverride: true,
+      classroomClientOverride: mockClassroom,
+    });
+    expect(approved.processingState).toBe(ProcessingState.GRADED_AND_RETURNED);
+    expect(approved.assignedGrade).toBe(9);
+    expect(patchMock).toHaveBeenCalledTimes(1);
+    expect(returnMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('calculates quiz score from Google Form answer key when totalScore is missing', async () => {
+    const user = await UserModel.create({ email: 'teacher@school.edu', name: 'Pranav Sir' });
+    await AutomationSettingsModel.create({ userId: user._id });
+    const course = await CourseModel.create({ userId: user._id, googleCourseId: 'c1', name: 'Physics' });
+    await StudentModel.create({
+      userId: user._id,
+      courseId: course._id,
+      googleCourseId: 'c1',
+      googleStudentId: 'stu-rahul',
+      email: 'rahul@school.edu',
+      fullName: 'Rahul',
+    });
+    await CourseworkModel.create({
+      userId: user._id,
+      courseId: course._id,
+      googleCourseId: 'c1',
+      googleCourseWorkId: 'quiz-45',
+      title: 'Quiz 45',
+      kind: CourseworkKind.GOOGLE_FORMS_QUIZ,
+      maxPoints: 40,
+      linkedFormId: 'form-45',
+    });
+
+    const mockForms: any = {
+      forms: {
+        get: vi.fn().mockResolvedValue({
+          data: {
+            items: [
+              {
+                questionItem: {
+                  question: {
+                    questionId: 'q1',
+                    grading: { pointValue: 30, correctAnswers: { answers: [{ value: '9.8' }] } },
+                  },
+                },
+              },
+              {
+                questionItem: {
+                  question: {
+                    questionId: 'q2',
+                    grading: { pointValue: 10, correctAnswers: { answers: [{ value: 'Newton' }] } },
+                  },
+                },
+              },
+            ],
+          },
+        }),
+        responses: {
+          list: vi.fn().mockResolvedValue({
+            data: {
+              responses: [
+                {
+                  responseId: 'resp-1',
+                  respondentEmail: 'rahul@school.edu',
+                  answers: {
+                    q1: { textAnswers: { answers: [{ value: '9.8' }] } },
+                    q2: { textAnswers: { answers: [{ value: 'Einstein' }] } },
+                  },
+                },
+              ],
+            },
+          }),
+        },
+      },
+    };
+
+    const res = await quizAutomationService.processQuizzes(user._id, mockForms);
+    expect(res.scoresFetched).toBe(1);
+
+    const qr = await QuizResponseModel.findOne({ studentId: 'stu-rahul' });
+    expect(qr?.obtainedPoints).toBe(30);
+    expect(qr?.scoreSource).toBe('CALCULATED_FROM_ANSWER_KEY');
   });
 });

@@ -233,6 +233,29 @@ export class QuizAutomationService {
       }
     }
 
+    // Fetch Form structure once to support answer-key fallback when totalScore is absent
+    let formSchema: forms_v1.Schema$Form | null = null;
+    try {
+      const formRes = await forms.forms.get({ formId: quiz.linkedFormId });
+      formSchema = formRes.data;
+    } catch {
+      formSchema = null;
+    }
+
+    // Build questionId -> { pointValue, correctValues } map from Form grading schema
+    const answerKey = new Map<string, { pointValue: number; correctValues: string[] }>();
+    for (const item of formSchema?.items ?? []) {
+      const q = item.questionItem?.question;
+      if (q?.questionId && q.grading?.pointValue && q.grading.correctAnswers?.answers) {
+        answerKey.set(q.questionId, {
+          pointValue: q.grading.pointValue,
+          correctValues: q.grading.correctAnswers.answers
+            .map((a) => a.value ?? '')
+            .filter(Boolean),
+        });
+      }
+    }
+
     for (const resp of responses) {
       summary.processed++;
 
@@ -253,13 +276,41 @@ export class QuizAutomationService {
         continue;
       }
 
-      if (resp.totalScore === undefined || resp.totalScore === null) {
+      let finalScore: number | undefined =
+        resp.totalScore !== undefined && resp.totalScore !== null ? resp.totalScore : undefined;
+      let scoreSource: 'GOOGLE_FORMS_API' | 'CALCULATED_FROM_ANSWER_KEY' = 'GOOGLE_FORMS_API';
+
+      if (finalScore === undefined && answerKey.size > 0 && resp.answers) {
+        let calculated = 0;
+        let gradedAny = false;
+        for (const [qId, ans] of Object.entries(resp.answers)) {
+          const key = answerKey.get(qId);
+          if (!key) continue;
+          gradedAny = true;
+          const submittedValues = (ans.textAnswers?.answers ?? [])
+            .map((a) => (a.value ?? '').trim().toLowerCase())
+            .filter(Boolean);
+          const expectedValues = key.correctValues.map((v) => v.trim().toLowerCase());
+          if (
+            submittedValues.length === expectedValues.length &&
+            expectedValues.every((v) => submittedValues.includes(v))
+          ) {
+            calculated += key.pointValue;
+          }
+        }
+        if (gradedAny) {
+          finalScore = calculated;
+          scoreSource = 'CALCULATED_FROM_ANSWER_KEY';
+        }
+      }
+
+      if (finalScore === undefined) {
         summary.skippedUngraded++;
         continue;
       }
 
       const maxPoints = quiz.maxPoints > 0 ? quiz.maxPoints : 100;
-      const pct = Number(((resp.totalScore / maxPoints) * 100).toFixed(2));
+      const pct = Number(((finalScore / maxPoints) * 100).toFixed(2));
 
       await QuizResponseModel.findOneAndUpdate(
         {
@@ -276,10 +327,10 @@ export class QuizAutomationService {
             googleResponseId: resp.responseId ?? undefined,
             studentEmail: email,
             studentName: student.fullName,
-            obtainedPoints: resp.totalScore,
+            obtainedPoints: finalScore,
             maxPoints,
             percentage: pct,
-            scoreSource: 'GOOGLE_FORMS_API',
+            scoreSource,
             retrievedAt: new Date(),
             identityMatchConfidence: 'EXACT_EMAIL',
             isFinal: true,
@@ -297,7 +348,7 @@ export class QuizAutomationService {
         },
         {
           $set: {
-            obtainedPoints: resp.totalScore,
+            obtainedPoints: finalScore,
             processingState: ProcessingState.QUIZ_SCORE_FETCHED,
             lastProcessedAt: new Date(),
           },

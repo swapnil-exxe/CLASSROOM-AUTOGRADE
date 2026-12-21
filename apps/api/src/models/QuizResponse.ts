@@ -15,7 +15,11 @@ export interface IQuizResponse extends Document {
   obtainedPoints?: number;
   maxPoints: number;
   percentage?: number;
-  scoreSource: 'CLASSROOM_ASSIGNED_GRADE' | 'CLASSROOM_DRAFT_GRADE' | 'GOOGLE_FORMS_API';
+  scoreSource:
+    | 'CLASSROOM_ASSIGNED_GRADE'
+    | 'CLASSROOM_DRAFT_GRADE'
+    | 'GOOGLE_FORMS_API'
+    | 'CALCULATED_FROM_ANSWER_KEY';
   retrievedAt: Date;
   identityMatchConfidence: 'EXACT_EMAIL' | 'CLASSROOM_USER_ID' | 'AMBIGUOUS' | 'UNMATCHED';
   isFinal: boolean;
@@ -42,7 +46,12 @@ const QuizResponseSchema = new Schema<IQuizResponse>(
     percentage: { type: Number },
     scoreSource: {
       type: String,
-      enum: ['CLASSROOM_ASSIGNED_GRADE', 'CLASSROOM_DRAFT_GRADE', 'GOOGLE_FORMS_API'],
+      enum: [
+        'CLASSROOM_ASSIGNED_GRADE',
+        'CLASSROOM_DRAFT_GRADE',
+        'GOOGLE_FORMS_API',
+        'CALCULATED_FROM_ANSWER_KEY',
+      ],
       required: true,
     },
     retrievedAt: { type: Date, required: true },

@@ -17,6 +17,13 @@ export interface ISubmission extends Document {
   assignedGrade?: number;
   draftGrade?: number;
   obtainedPoints?: number;
+  suggestedGrade?: number;
+  gradingFeedback?: string;
+  submittedContentSummary?: string;
+  submittedAttachmentTitle?: string;
+  submittedAttachmentUrl?: string;
+  teacherApproved?: boolean;
+  teacherOverridden?: boolean;
   gradeUpdateStatus: string;
   processingState: ProcessingState;
   emailStatus: EmailStatus;
@@ -49,6 +56,13 @@ const SubmissionSchema = new Schema<ISubmission>(
     assignedGrade: { type: Number },
     draftGrade: { type: Number },
     obtainedPoints: { type: Number },
+    suggestedGrade: { type: Number },
+    gradingFeedback: { type: String },
+    submittedContentSummary: { type: String },
+    submittedAttachmentTitle: { type: String },
+    submittedAttachmentUrl: { type: String },
+    teacherApproved: { type: Boolean, default: false },
+    teacherOverridden: { type: Boolean, default: false },
     gradeUpdateStatus: { type: String, default: 'PENDING' },
     processingState: {
       type: String,

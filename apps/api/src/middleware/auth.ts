@@ -5,9 +5,10 @@ declare module 'express-session' {
   interface SessionData {
     userId?: string;
     userEmail?: string;
-    userRole?: 'TEACHER' | 'OPERATOR';
+    userRole?: 'DEVELOPER' | 'TEACHER' | 'OPERATOR';
     oauthState?: string;
     oauthPurpose?: 'LOGIN' | 'CLASSROOM' | 'GMAIL';
+    oauthAccountRole?: 'DEVELOPER' | 'TEACHER' | 'OPERATOR';
   }
 }
 
@@ -19,7 +20,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   next();
 }
 
-export function requireRole(...roles: Array<'TEACHER' | 'OPERATOR'>) {
+export function requireRole(...roles: Array<'DEVELOPER' | 'TEACHER' | 'OPERATOR'>) {
   return (req: Request, res: Response, next: NextFunction): void => {
     if (!req.session?.userId || !req.session?.userRole) {
       res.status(401).json({ error: 'Authentication required' });
