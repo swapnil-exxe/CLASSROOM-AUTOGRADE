@@ -85,6 +85,12 @@ router.get('/overview', async (req: Request, res: Response) => {
   const classroomConn = connections.find((c) => c.serviceRole === GoogleServiceRole.CLASSROOM);
   const gmailConn = connections.find((c) => c.serviceRole === GoogleServiceRole.GMAIL);
 
+  const analytics = await studentTrackingService.getAnalyticsOverview(userId);
+  const avgPerformance =
+    analytics.avgAssignmentPct !== null && analytics.avgQuizPct !== null
+      ? Math.round(((analytics.avgAssignmentPct + analytics.avgQuizPct) / 2) * 10) / 10
+      : (analytics.avgAssignmentPct ?? analytics.avgQuizPct);
+
   res.json({
     metrics: {
       totalCourses,
@@ -97,6 +103,7 @@ router.get('/overview', async (req: Request, res: Response) => {
       quizResultsFetched,
       emailsSent,
       failedOperations,
+      averageStudentPerformance: avgPerformance,
     },
     connectionHealth: {
       classroom: classroomConn?.health ?? 'DISCONNECTED',

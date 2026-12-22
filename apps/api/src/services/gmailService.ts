@@ -176,7 +176,10 @@ export class GmailService {
       };
 
       const subject = renderTemplate(settings.assignmentEmailSubjectTemplate, vars);
-      const textBody = renderTemplate(settings.assignmentEmailBodyTemplate, vars);
+      let textBody = renderTemplate(settings.assignmentEmailBodyTemplate, vars);
+      if (sub.gradingFeedback && sub.gradingFeedback.trim()) {
+        textBody += `\n\nTeacher Feedback:\n${sub.gradingFeedback.trim()}`;
+      }
       const idempotencyKey = `${userId}:ASSIGNMENT:${cw.googleCourseWorkId}:${sub.studentId}`;
 
       const result = await this.sendIdempotentEmail({

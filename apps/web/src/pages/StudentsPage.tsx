@@ -300,8 +300,62 @@ export function StudentsPage() {
         </CardContent>
       </Card>
 
-      {/* Students Table */}
-      <Card>
+      {/* Mobile Students Cards */}
+      <div className="md:hidden space-y-3">
+        {isLoading ? (
+          <div className="text-center text-sm text-muted-foreground py-6">Loading students...</div>
+        ) : students.length === 0 ? (
+          <Card>
+            <CardContent className="p-6 text-center text-sm text-muted-foreground">
+              No students match your current search or filter.
+            </CardContent>
+          </Card>
+        ) : (
+          students.map((s) => (
+            <Card
+              key={s.studentId}
+              className="cursor-pointer active:scale-[0.99] transition-transform duration-100"
+              onClick={() => navigate(`/students/${s.studentId}`)}
+            >
+              <CardContent className="p-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-sm truncate">{s.fullName}</div>
+                    <div className="text-xs text-muted-foreground truncate">
+                      {s.email || s.googleStudentId}
+                    </div>
+                  </div>
+                  <Badge
+                    variant={
+                      s.overallCompletionPct === 100
+                        ? 'success'
+                        : s.overallCompletionPct >= 50
+                          ? 'warning'
+                          : 'destructive'
+                    }
+                  >
+                    {s.overallCompletionPct}%
+                  </Badge>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground pt-1">
+                  <div>
+                    Assign: <strong className="text-foreground">{s.assignmentsSubmitted}/{s.totalAssignments}</strong>
+                  </div>
+                  <div>
+                    Quiz: <strong className="text-foreground">{s.quizzesSubmitted}/{s.totalQuizzes}</strong>
+                  </div>
+                  <div>
+                    Marks: <strong className="text-foreground">{s.totalMarksObtained}</strong>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Students Table */}
+      <Card className="hidden md:block">
         <CardContent className="p-0 overflow-x-auto">
           {isLoading ? (
             <div className="p-8 text-center text-sm text-muted-foreground">Loading students...</div>
@@ -406,6 +460,60 @@ export function StudentsPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Mobile Students Cards */}
+      <div className="md:hidden space-y-3">
+        {isLoading ? (
+          <div className="text-center text-sm text-muted-foreground py-6">Loading students...</div>
+        ) : students.length === 0 ? (
+          <Card>
+            <CardContent className="p-6 text-center text-sm text-muted-foreground">
+              No students match your current search or filter.
+            </CardContent>
+          </Card>
+        ) : (
+          students.map((s) => (
+            <Card
+              key={s.studentId}
+              className="cursor-pointer active:scale-[0.99] transition-transform duration-100"
+              onClick={() => navigate(`/students/${s.studentId}`)}
+            >
+              <CardContent className="p-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-sm truncate">{s.fullName}</div>
+                    <div className="text-xs text-muted-foreground truncate">
+                      {s.email || s.googleStudentId}
+                    </div>
+                  </div>
+                  <Badge
+                    variant={
+                      s.overallCompletionPct === 100
+                        ? 'success'
+                        : s.overallCompletionPct >= 50
+                          ? 'warning'
+                          : 'destructive'
+                    }
+                  >
+                    {s.overallCompletionPct}%
+                  </Badge>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground pt-1">
+                  <div>
+                    Assign: <strong className="text-foreground">{s.assignmentsSubmitted}/{s.totalAssignments}</strong>
+                  </div>
+                  <div>
+                    Quiz: <strong className="text-foreground">{s.quizzesSubmitted}/{s.totalQuizzes}</strong>
+                  </div>
+                  <div>
+                    Marks: <strong className="text-foreground">{s.totalMarksObtained}</strong>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ))
+        )}
+      </div>
 
       {/* Pagination */}
       {pagination && pagination.totalPages > 1 && (
