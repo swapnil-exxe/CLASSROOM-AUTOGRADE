@@ -219,37 +219,38 @@ export function AssignmentsPage() {
         </CardContent>
       </Card>
 
-      {/* Submissions Panel */}
+      {/* Submissions Modal (opens immediately on screen regardless of scroll position) */}
       {selectedAssignment && (
-        <Card>
-          <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
-              <CardTitle>
-                Submissions — {selectedAssignment.title} (Max Marks: {selectedAssignment.maxPoints})
-              </CardTitle>
-              <CardDescription>{selectedAssignment.courseName}</CardDescription>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                variant={showOnlySubmitted ? 'default' : 'outline'}
-                onClick={() => setShowOnlySubmitted(!showOnlySubmitted)}
-              >
-                {showOnlySubmitted ? 'Showing Submitted Only' : 'Showing All Students'}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setSelectedAssignment(null)}>
-                <X className="h-4 w-4" /> Close
-              </Button>
-            </div>
-          </CardHeader>
+        <div className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <Card className="max-w-5xl w-full max-h-[88vh] flex flex-col overflow-hidden shadow-xl">
+            <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border">
+              <div>
+                <CardTitle>
+                  Submissions — {selectedAssignment.title} (Max Marks: {selectedAssignment.maxPoints})
+                </CardTitle>
+                <CardDescription>{selectedAssignment.courseName}</CardDescription>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant={showOnlySubmitted ? 'default' : 'outline'}
+                  onClick={() => setShowOnlySubmitted(!showOnlySubmitted)}
+                >
+                  {showOnlySubmitted ? 'Showing Submitted Only' : 'Showing All Students'}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setSelectedAssignment(null)}>
+                  <X className="h-4 w-4" /> Close
+                </Button>
+              </div>
+            </CardHeader>
 
-          {gradeFeedbackMsg && (
-            <div className="mx-5 mb-3 rounded-md border border-border bg-muted/50 p-2.5 text-xs">
-              {gradeFeedbackMsg}
-            </div>
-          )}
+            {gradeFeedbackMsg && (
+              <div className="mx-5 mt-3 rounded-md border border-border bg-muted/50 p-2.5 text-xs">
+                {gradeFeedbackMsg}
+              </div>
+            )}
 
-          <CardContent className="p-0 overflow-x-auto">
+            <CardContent className="p-0 overflow-y-auto flex-1">
             {subsLoading ? (
               <div className="p-6 text-sm text-muted-foreground">Loading submissions...</div>
             ) : (
@@ -329,6 +330,7 @@ export function AssignmentsPage() {
             )}
           </CardContent>
         </Card>
+        </div>
       )}
 
       {/* Actual Submission Preview Modal */}
