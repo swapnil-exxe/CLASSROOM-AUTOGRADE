@@ -39,7 +39,7 @@ export function GradingHistoryPage() {
         </p>
       </div>
 
-      <Card>
+      <Card className="hidden md:block">
         <CardContent className="p-0 overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="border-b border-border bg-muted/50 text-left text-xs text-muted-foreground">
@@ -97,6 +97,54 @@ export function GradingHistoryPage() {
           </table>
         </CardContent>
       </Card>
+
+      <div className="md:hidden space-y-3">
+        {logs.length === 0 ? (
+          <Card>
+            <CardContent className="p-6 text-center text-sm text-muted-foreground">
+              No grading operations logged yet.
+            </CardContent>
+          </Card>
+        ) : (
+          logs.map((l) => (
+            <Card key={l._id}>
+              <CardContent className="p-4 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-sm truncate">
+                      {l.studentName || l.studentEmail || 'System'}
+                    </div>
+                    <div className="text-xs text-muted-foreground truncate">{l.courseworkTitle}</div>
+                  </div>
+                  <Badge
+                    variant={
+                      l.action === 'GRADE_UPDATED' || l.action === 'QUIZ_SCORE_FETCHED'
+                        ? 'success'
+                        : l.action === 'FAILED'
+                          ? 'destructive'
+                          : 'outline'
+                    }
+                  >
+                    {l.action}
+                  </Badge>
+                </div>
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>
+                    Marks:{' '}
+                    <strong className="text-foreground">
+                      {l.newGrade !== undefined ? `${l.newGrade}/${l.maxPoints}` : `—/${l.maxPoints}`}
+                    </strong>
+                  </span>
+                  <span>{new Date(l.createdAt).toLocaleDateString()}</span>
+                </div>
+                {l.errorMessage && (
+                  <div className="text-xs text-destructive">{l.errorMessage}</div>
+                )}
+              </CardContent>
+            </Card>
+          ))
+        )}
+      </div>
     </div>
   );
 }

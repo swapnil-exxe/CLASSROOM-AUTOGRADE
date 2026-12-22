@@ -38,6 +38,33 @@ const router = Router();
 router.use(requireAuth);
 router.use('/students', studentsRouter);
 
+// Global Search across students, assignments, quizzes, and courses
+router.get('/search', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const q = String(req.query.q || '').trim();
+  if (!q) {
+    res.json({ students: [], coursework: [], courses: [] });
+    return;
+  }
+  const regex = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  const [students, coursework, courses] = await Promise.all([
+    StudentModel.find({
+      userId,
+      isRemovedFromCourse: { $ne: true },
+      $or: [{ fullName: regex }, { email: regex }],
+    })
+      .select('_id fullName email')
+      .limit(5)
+      .lean(),
+    CourseworkModel.find({ userId, title: regex })
+      .select('_id title kind maxPoints')
+      .limit(5)
+      .lean(),
+    CourseModel.find({ userId, name: regex }).select('_id name section').limit(3).lean(),
+  ]);
+  res.json({ students, coursework, courses });
+});
+
 // 1. Overview Dashboard Metrics
 router.get('/overview', async (req: Request, res: Response) => {
   const userId = req.session.userId!;
@@ -91,6 +118,74 @@ router.get('/overview', async (req: Request, res: Response) => {
       ? Math.round(((analytics.avgAssignmentPct + analytics.avgQuizPct) / 2) * 10) / 10
       : (analytics.avgAssignmentPct ?? analytics.avgQuizPct);
 
+  const [coursesList, recentSubmissions, recentGrading, recentEmails, gradedQuizzes] =
+    await Promise.all([
+      CourseModel.find({ userId }).sort({ name: 1 }).lean(),
+      SubmissionModel.find({
+        userId,
+        submissionState: { $in: ['TURNED_IN', 'RETURNED'] },
+      })
+        .populate('courseworkId', 'title maxPoints')
+        .populate('courseId', 'name')
+        .sort({ updatedAt: -1 })
+        .limit(8)
+        .lean(),
+      GradingLogModel.find({ userId })
+        .populate('courseworkId', 'title')
+        .sort({ createdAt: -1 })
+        .limit(6)
+        .lean(),
+      EmailLogModel.find({ userId }).sort({ createdAt: -1 }).limit(6).lean(),
+      QuizResponseModel.find({ userId, percentage: { $ne: null } })
+        .populate('courseworkId', 'title')
+        .sort({ retrievedAt: -1 })
+        .limit(50)
+        .lean(),
+    ]);
+
+  const missingSubmissions = await SubmissionModel.countDocuments({
+    userId,
+    submissionState: { $in: ['NEW', 'CREATED', 'RECLAIMED_BY_STUDENT'] },
+  });
+
+  // Build real per-assessment performance points for the Violet analytics chart
+  const perfByQuiz = new Map<string, { label: string; sum: number; count: number }>();
+  for (const q of gradedQuizzes) {
+    const title = (q.courseworkId as { title?: string })?.title || 'Quiz';
+    const cur = perfByQuiz.get(title) ?? { label: title, sum: 0, count: 0 };
+    cur.sum += q.percentage ?? 0;
+    cur.count += 1;
+    perfByQuiz.set(title, cur);
+  }
+  const performanceSeries = Array.from(perfByQuiz.values())
+    .slice(0, 7)
+    .map((p) => ({
+      label: p.label.length > 14 ? `${p.label.slice(0, 14)}…` : p.label,
+      value: Math.round(p.sum / p.count),
+    }));
+
+  const courseBreakdown = await Promise.all(
+    coursesList.map(async (c) => {
+      const [cwCount, subCount, turnedInCount] = await Promise.all([
+        CourseworkModel.countDocuments({ userId, courseId: c._id }),
+        SubmissionModel.countDocuments({ userId, courseId: c._id }),
+        SubmissionModel.countDocuments({
+          userId,
+          courseId: c._id,
+          submissionState: { $in: ['TURNED_IN', 'RETURNED'] },
+        }),
+      ]);
+      return {
+        _id: String(c._id),
+        name: c.name,
+        section: c.section,
+        studentCount: c.studentCount,
+        courseworkCount: cwCount,
+        completionPct: subCount > 0 ? Math.round((turnedInCount / subCount) * 100) : 0,
+      };
+    })
+  );
+
   res.json({
     metrics: {
       totalCourses,
@@ -100,11 +195,45 @@ router.get('/overview', async (req: Request, res: Response) => {
       totalSubmissions,
       awaitingProcessing,
       gradedSubmissions,
+      missingSubmissions,
       quizResultsFetched,
       emailsSent,
       failedOperations,
       averageStudentPerformance: avgPerformance,
     },
+    courseBreakdown,
+    performanceSeries,
+    recentActivity: recentSubmissions.map((s) => ({
+      id: String(s._id),
+      studentName: s.studentName || 'Student',
+      studentEmail: s.studentEmail,
+      courseName: (s.courseId as { name?: string })?.name ?? 'Course',
+      assessmentTitle: (s.courseworkId as { title?: string })?.title ?? 'Assignment',
+      maxPoints: (s.courseworkId as { maxPoints?: number })?.maxPoints ?? s.maxPoints,
+      obtainedPoints: s.obtainedPoints ?? s.assignedGrade,
+      submissionState: s.submissionState,
+      processingState: s.processingState,
+      emailStatus: s.emailStatus,
+      updatedAt: s.submittedAt ?? s.classroomUpdateTime ?? s.updatedAt,
+    })),
+    notifications: [
+      ...recentGrading.map((g) => ({
+        id: String(g._id),
+        kind: 'GRADING' as const,
+        title: `${g.studentName || 'Student'} — ${(g.courseworkId as { title?: string })?.title ?? 'Assignment'}`,
+        subtitle: `${g.action} (${g.newGrade ?? '—'}/${g.maxPoints})`,
+        timestamp: g.createdAt,
+      })),
+      ...recentEmails.map((e) => ({
+        id: String(e._id),
+        kind: 'EMAIL' as const,
+        title: `Email ${e.status}: ${e.studentName}`,
+        subtitle: e.subject,
+        timestamp: e.sentAt ?? e.createdAt,
+      })),
+    ]
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+      .slice(0, 8),
     connectionHealth: {
       classroom: classroomConn?.health ?? 'DISCONNECTED',
       classroomEmail: classroomConn?.googleAccountEmail,

@@ -38,7 +38,7 @@ export function EmailsPage() {
         </p>
       </div>
 
-      <Card>
+      <Card className="hidden md:block">
         <CardContent className="p-0 overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="border-b border-border bg-muted/50 text-left text-xs text-muted-foreground">
@@ -92,6 +92,47 @@ export function EmailsPage() {
           </table>
         </CardContent>
       </Card>
+
+      <div className="md:hidden space-y-3">
+        {emails.length === 0 ? (
+          <Card>
+            <CardContent className="p-6 text-center text-sm text-muted-foreground">
+              No emails dispatched yet.
+            </CardContent>
+          </Card>
+        ) : (
+          emails.map((e) => (
+            <Card key={e._id}>
+              <CardContent className="p-4 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-sm truncate">{e.studentName}</div>
+                    <div className="text-xs text-muted-foreground truncate">{e.recipientEmail}</div>
+                  </div>
+                  <Badge
+                    variant={
+                      e.status === 'SENT'
+                        ? 'success'
+                        : e.status === 'FAILED'
+                          ? 'destructive'
+                          : 'warning'
+                    }
+                  >
+                    {e.status}
+                  </Badge>
+                </div>
+                <div className="text-xs font-medium truncate">{e.subject}</div>
+                <div className="text-[11px] text-muted-foreground">
+                  {new Date(e.sentAt || e.createdAt).toLocaleString()}
+                </div>
+                {e.errorMessage && (
+                  <div className="text-xs text-destructive">{e.errorMessage}</div>
+                )}
+              </CardContent>
+            </Card>
+          ))
+        )}
+      </div>
     </div>
   );
 }

@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   LayoutDashboard,
@@ -20,6 +21,9 @@ import {
   GraduationCap,
   PanelLeftClose,
   PanelLeftOpen,
+  Search,
+  Bell,
+  ChevronRight,
 } from 'lucide-react';
 import { Button } from './ui/button';
 import { cn, apiFetch } from '@/lib/api';
@@ -37,6 +41,27 @@ const navItems = [
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
+function getPageTitle(pathname: string): string {
+  if (pathname === '/') return 'Overview';
+  if (pathname.startsWith('/students/')) return 'Student Profile';
+  const match = navItems.find((n) => n.to !== '/' && pathname.startsWith(n.to));
+  return match?.label ?? 'Dashboard';
+}
+
+interface SearchResults {
+  students: Array<{ _id: string; fullName: string; email?: string }>;
+  coursework: Array<{ _id: string; title: string; kind: string; maxPoints: number }>;
+  courses: Array<{ _id: string; name: string }>;
+}
+
+interface NotificationItem {
+  id: string;
+  kind: 'GRADING' | 'EMAIL';
+  title: string;
+  subtitle: string;
+  timestamp: string;
+}
+
 export function Layout({
   user,
   onLogout,
@@ -45,9 +70,16 @@ export function Layout({
   onLogout: () => void;
 }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const [dark, setDark] = useState(() => localStorage.getItem('theme') === 'dark');
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebarCollapsed') === 'true');
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const [searchTerm, setSearchTerm] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const topNavRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
@@ -60,7 +92,37 @@ export function Layout({
 
   useEffect(() => {
     setMobileOpen(false);
+    setSearchOpen(false);
+    setNotifOpen(false);
+    setProfileOpen(false);
   }, [location.pathname]);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (topNavRef.current && !topNavRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+        setNotifOpen(false);
+        setProfileOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  const { data: searchResults } = useQuery({
+    queryKey: ['global-search', searchTerm],
+    queryFn: () => apiFetch<SearchResults>(`/api/search?q=${encodeURIComponent(searchTerm)}`),
+    enabled: searchTerm.trim().length >= 2,
+  });
+
+  const { data: overviewData } = useQuery({
+    queryKey: ['overview'],
+    queryFn: () =>
+      apiFetch<{ notifications?: NotificationItem[] }>('/api/overview'),
+  });
+
+  const notifications = overviewData?.notifications ?? [];
+  const pageTitle = getPageTitle(location.pathname);
 
   const handleLogout = async () => {
     await apiFetch('/api/auth/logout', { method: 'POST' });
@@ -72,19 +134,19 @@ export function Layout({
       {/* Desktop Collapsible Sidebar */}
       <aside
         className={cn(
-          'hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 border-r border-border bg-card z-30',
-          collapsed ? 'lg:w-[72px]' : 'lg:w-64'
+          'hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 border-r border-border/70 bg-card z-30',
+          collapsed ? 'lg:w-[76px]' : 'lg:w-64'
         )}
       >
-        <div className="flex items-center justify-between h-16 px-4 border-b border-border">
+        <div className="flex items-center justify-between h-16 px-4 border-b border-border/60">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-8 w-8 rounded-xl bg-primary flex items-center justify-center text-primary-foreground shrink-0 shadow-sm">
+            <div className="h-9 w-9 rounded-xl bg-[#181A1A] dark:bg-[#AF6EFF] flex items-center justify-center text-white dark:text-[#181A1A] shrink-0 shadow-sm">
               <GraduationCap className="h-5 w-5" />
             </div>
             {!collapsed && (
               <div className="min-w-0">
-                <div className="text-sm font-bold tracking-tight truncate">Classroom AutoGrade</div>
-                <div className="text-[11px] text-muted-foreground truncate">Workspace Automation</div>
+                <div className="text-sm font-bold tracking-tight truncate">AutoGrade.</div>
+                <div className="text-[11px] text-muted-foreground truncate">Classroom Suite</div>
               </div>
             )}
           </div>
@@ -93,7 +155,6 @@ export function Layout({
             size="sm"
             onClick={() => setCollapsed(!collapsed)}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             className="px-1.5"
           >
             {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
@@ -109,11 +170,11 @@ export function Layout({
               title={collapsed ? item.label : undefined}
               className={({ isActive }) =>
                 cn(
-                  'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-[background-color,color,transform] duration-100 ease-out active:scale-[0.98]',
+                  'flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-[background-color,color,transform] duration-100 ease-out active:scale-[0.98]',
                   collapsed && 'justify-center px-2',
                   isActive
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+                    ? 'bg-[#181A1A] text-white dark:bg-[#AF6EFF] dark:text-[#181A1A] shadow-sm'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                 )
               }
             >
@@ -123,10 +184,10 @@ export function Layout({
           ))}
         </nav>
 
-        <div className="p-3 border-t border-border space-y-2.5">
+        <div className="p-3 border-t border-border/60 space-y-2.5">
           {!collapsed && (
-            <div className="flex items-center gap-2.5 px-1">
-              <div className="h-8 w-8 rounded-full bg-primary/15 text-primary flex items-center justify-center text-xs font-bold shrink-0">
+            <div className="flex items-center gap-2.5 px-1.5 py-1">
+              <div className="h-8 w-8 rounded-full bg-[#AF6EFF]/20 text-[#6D28D9] dark:text-[#D8B4FE] flex items-center justify-center text-xs font-bold shrink-0">
                 {user.name.slice(0, 2).toUpperCase()}
               </div>
               <div className="min-w-0 flex-1">
@@ -159,32 +220,237 @@ export function Layout({
         </div>
       </aside>
 
-      {/* Main Content Area */}
-      <div className={cn('flex-1 flex flex-col min-w-0', collapsed ? 'lg:pl-[72px]' : 'lg:pl-64')}>
-        {/* Translucent Mobile Header (Apple-style floating chrome) */}
-        <header className="lg:hidden h-14 border-b border-border translucent-chrome px-4 flex items-center justify-between sticky top-0 z-30">
-          <div className="flex items-center gap-2 font-bold text-sm">
-            <div className="h-7 w-7 rounded-lg bg-primary flex items-center justify-center text-primary-foreground">
-              <GraduationCap className="h-4 w-4" />
-            </div>
-            Classroom AutoGrade
-          </div>
-          <div className="flex items-center gap-1.5">
-            <Button variant="ghost" size="sm" onClick={() => setDark(!dark)} aria-label="Toggle theme">
-              {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </Button>
+      {/* Main Column */}
+      <div className={cn('flex-1 flex flex-col min-w-0', collapsed ? 'lg:pl-[76px]' : 'lg:pl-64')}>
+        {/* Top Navigation Bar (Desktop & Mobile) */}
+        <header
+          ref={topNavRef}
+          className="h-16 border-b border-border/60 translucent-chrome px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 sticky top-0 z-30"
+        >
+          <div className="flex items-center gap-3 min-w-0">
             <Button
               variant="ghost"
               size="sm"
+              className="lg:hidden px-1.5"
               onClick={() => setMobileOpen(!mobileOpen)}
               aria-label="Open menu"
             >
               {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </Button>
+
+            <div className="min-w-0">
+              <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <span>Classroom AutoGrade</span>
+                <ChevronRight className="h-3 w-3" />
+                <span className="text-foreground font-medium">{pageTitle}</span>
+              </div>
+              <div className="text-sm sm:text-base font-bold tracking-tight truncate">
+                {pageTitle}
+              </div>
+            </div>
+          </div>
+
+          {/* Right Controls: Global Search + Notifications + User Avatar */}
+          <div className="flex items-center gap-2 sm:gap-3">
+            {/* Global Search */}
+            <div className="relative hidden sm:block w-56 md:w-72">
+              <Search className="h-4 w-4 absolute left-3 top-2.5 text-muted-foreground pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Search students, assignments..."
+                aria-label="Global search"
+                className="w-full h-9 rounded-xl border border-border bg-card pl-9 pr-3 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+                value={searchTerm}
+                onFocus={() => setSearchOpen(true)}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value);
+                  setSearchOpen(true);
+                }}
+              />
+
+              <AnimatePresence>
+                {searchOpen && searchTerm.trim().length >= 2 && searchResults && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                    transition={{ type: 'spring', bounce: 0, duration: 0.2 }}
+                    className="absolute right-0 mt-2 w-80 rounded-2xl border border-border bg-card shadow-xl p-2 z-50 space-y-2"
+                  >
+                    {searchResults.students.length === 0 &&
+                    searchResults.coursework.length === 0 &&
+                    searchResults.courses.length === 0 ? (
+                      <div className="p-3 text-xs text-muted-foreground text-center">
+                        No matches for &ldquo;{searchTerm}&rdquo;
+                      </div>
+                    ) : (
+                      <>
+                        {searchResults.students.length > 0 && (
+                          <div>
+                            <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                              Students
+                            </div>
+                            {searchResults.students.map((st) => (
+                              <button
+                                key={st._id}
+                                className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-muted text-xs flex items-center justify-between"
+                                onClick={() => {
+                                  setSearchOpen(false);
+                                  setSearchTerm('');
+                                  navigate(`/students/${st._id}`);
+                                }}
+                              >
+                                <span className="font-medium truncate">{st.fullName}</span>
+                                <span className="text-[11px] text-muted-foreground truncate ml-2">
+                                  {st.email}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {searchResults.coursework.length > 0 && (
+                          <div>
+                            <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                              Assignments &amp; Quizzes
+                            </div>
+                            {searchResults.coursework.map((cw) => (
+                              <button
+                                key={cw._id}
+                                className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-muted text-xs flex items-center justify-between"
+                                onClick={() => {
+                                  setSearchOpen(false);
+                                  setSearchTerm('');
+                                  navigate(cw.kind === 'ASSIGNMENT' ? '/assignments' : '/quizzes');
+                                }}
+                              >
+                                <span className="font-medium truncate">{cw.title}</span>
+                                <span className="text-[11px] text-muted-foreground ml-2">
+                                  {cw.maxPoints} pts
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
+            {/* Notifications Popover */}
+            <div className="relative">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 w-9 p-0 rounded-full relative"
+                aria-label="Notifications"
+                onClick={() => {
+                  setNotifOpen(!notifOpen);
+                  setProfileOpen(false);
+                }}
+              >
+                <Bell className="h-4 w-4" />
+                {notifications.length > 0 && (
+                  <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#AF6EFF]" />
+                )}
+              </Button>
+
+              <AnimatePresence>
+                {notifOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                    transition={{ type: 'spring', bounce: 0, duration: 0.2 }}
+                    className="absolute right-0 mt-2 w-80 rounded-2xl border border-border bg-card shadow-xl p-3 z-50"
+                  >
+                    <div className="text-xs font-semibold pb-2 border-b border-border flex items-center justify-between">
+                      <span>Recent Activity</span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {notifications.length} events
+                      </span>
+                    </div>
+                    <div className="max-h-72 overflow-y-auto divide-y divide-border/60">
+                      {notifications.length === 0 ? (
+                        <div className="py-6 text-center text-xs text-muted-foreground">
+                          No recent grading or email events yet.
+                        </div>
+                      ) : (
+                        notifications.map((n) => (
+                          <div key={n.id} className="py-2.5 text-xs space-y-0.5">
+                            <div className="font-medium truncate">{n.title}</div>
+                            <div className="text-[11px] text-muted-foreground truncate">
+                              {n.subtitle}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
+            {/* Profile Avatar Menu */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileOpen(!profileOpen);
+                  setNotifOpen(false);
+                }}
+                aria-label="User profile menu"
+                className="flex items-center gap-2 rounded-full border border-border bg-card pl-1 pr-2.5 py-1 hover:bg-muted transition-colors active:scale-[0.97]"
+              >
+                <div className="h-7 w-7 rounded-full bg-[#181A1A] dark:bg-[#AF6EFF] text-white dark:text-[#181A1A] flex items-center justify-center text-[11px] font-bold">
+                  {user.name.slice(0, 2).toUpperCase()}
+                </div>
+                <span className="hidden md:inline text-xs font-medium max-w-[110px] truncate">
+                  {user.name}
+                </span>
+              </button>
+
+              <AnimatePresence>
+                {profileOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                    transition={{ type: 'spring', bounce: 0, duration: 0.2 }}
+                    className="absolute right-0 mt-2 w-56 rounded-2xl border border-border bg-card shadow-xl p-2 z-50 text-xs space-y-1"
+                  >
+                    <div className="px-2.5 py-2 border-b border-border">
+                      <div className="font-semibold truncate">{user.name}</div>
+                      <div className="text-[11px] text-muted-foreground truncate">{user.email}</div>
+                    </div>
+                    <button
+                      className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-muted flex items-center gap-2"
+                      onClick={() => setDark(!dark)}
+                    >
+                      {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+                      Switch to {dark ? 'Light' : 'Dark'} Mode
+                    </button>
+                    <button
+                      className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-muted flex items-center gap-2"
+                      onClick={() => navigate('/connections')}
+                    >
+                      <Link2 className="h-3.5 w-3.5" /> Google Connections
+                    </button>
+                    <button
+                      className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-destructive/10 text-destructive flex items-center gap-2"
+                      onClick={handleLogout}
+                    >
+                      <LogOut className="h-3.5 w-3.5" /> Sign out
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           </div>
         </header>
 
-        {/* Gesture-driven Interruptible Mobile Drawer (transform + opacity only) */}
+        {/* Gesture-driven Interruptible Mobile Drawer */}
         <AnimatePresence>
           {mobileOpen && (
             <div className="lg:hidden fixed inset-0 z-50 flex">
@@ -211,10 +477,10 @@ export function Layout({
                 }}
                 className="relative z-10 w-72 max-w-[82vw] h-full bg-card border-r border-border flex flex-col shadow-2xl touch-pan-y"
               >
-                <div className="flex items-center justify-between h-14 px-4 border-b border-border">
+                <div className="flex items-center justify-between h-16 px-4 border-b border-border">
                   <div className="flex items-center gap-2 font-bold text-sm">
-                    <GraduationCap className="h-5 w-5 text-primary" />
-                    Classroom AutoGrade
+                    <GraduationCap className="h-5 w-5 text-[#AF6EFF]" />
+                    AutoGrade.
                   </div>
                   <Button variant="ghost" size="sm" onClick={() => setMobileOpen(false)} aria-label="Close menu">
                     <X className="h-4 w-4" />
@@ -232,8 +498,8 @@ export function Layout({
                         cn(
                           'flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium active:scale-[0.98] transition-[background-color,transform] duration-100',
                           isActive
-                            ? 'bg-primary text-primary-foreground shadow-sm'
-                            : 'text-foreground hover:bg-accent'
+                            ? 'bg-[#181A1A] text-white dark:bg-[#AF6EFF] dark:text-[#181A1A] shadow-sm'
+                            : 'text-foreground hover:bg-muted'
                         )
                       }
                     >
@@ -257,7 +523,7 @@ export function Layout({
           )}
         </AnimatePresence>
 
-        {/* Smooth Page Transition (compositor-only opacity + translateY) */}
+        {/* Smooth Page Transition */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
           <motion.div
             key={location.pathname}
