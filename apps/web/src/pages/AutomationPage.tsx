@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Pause, Play, RefreshCw, Eye, Save } from 'lucide-react';
+import { Pause, Play, RefreshCw, Eye, Save, Mail, CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -18,6 +18,32 @@ interface SettingsDoc {
   quizEmailBodyTemplate: string;
 }
 
+function ToggleSwitch({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (val: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+        checked ? 'bg-primary' : 'bg-muted-foreground/30'
+      }`}
+    >
+      <span
+        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+          checked ? 'translate-x-5' : 'translate-x-0'
+        }`}
+      />
+    </button>
+  );
+}
+
 export function AutomationPage() {
   const queryClient = useQueryClient();
   const { data, isLoading } = useQuery({
@@ -26,6 +52,7 @@ export function AutomationPage() {
   });
 
   const [form, setForm] = useState<SettingsDoc | null>(null);
+  const [showTemplates, setShowTemplates] = useState(false);
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
@@ -43,7 +70,7 @@ export function AutomationPage() {
       }),
     onSuccess: (res) => {
       setForm(res.settings);
-      setStatusMsg('Settings saved.');
+      setStatusMsg('Your settings have been saved.');
       queryClient.invalidateQueries({ queryKey: ['settings'] });
       queryClient.invalidateQueries({ queryKey: ['overview'] });
       queryClient.invalidateQueries({ queryKey: ['assignments'] });
@@ -53,7 +80,7 @@ export function AutomationPage() {
   const syncMutation = useMutation({
     mutationFn: () => apiFetch('/api/automation/sync', { method: 'POST' }),
     onSuccess: () => {
-      setStatusMsg('Synchronization completed.');
+      setStatusMsg('Sync completed.');
       queryClient.invalidateQueries();
     },
   });
@@ -80,108 +107,126 @@ export function AutomationPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Automation</h1>
-          <p className="text-sm text-muted-foreground">
-            Simple controls for Automatic Full Marks, Quiz Score Sync, and Teacher Gmail notifications.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant={form.isPaused ? 'default' : 'destructive'}
-            onClick={() => saveMutation.mutate({ isPaused: !form.isPaused })}
-          >
-            {form.isPaused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-            {form.isPaused ? 'Resume Automation' : 'Pause Automation'}
-          </Button>
-          <Button variant="outline" onClick={() => syncMutation.mutate()} disabled={syncMutation.isPending}>
-            <RefreshCw className={`h-4 w-4 ${syncMutation.isPending ? 'animate-spin' : ''}`} />
-            Trigger Sync
-          </Button>
-        </div>
+    <div className="space-y-6 max-w-3xl">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">Automation</h1>
+        <p className="text-sm text-muted-foreground">
+          Choose what Classroom AutoGrade does automatically in the background.
+        </p>
       </div>
 
+      {/* Clear Master Status Card */}
+      <Card>
+        <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-base">Background Automation</span>
+              <Badge variant={form.isPaused ? 'warning' : 'success'}>
+                {form.isPaused ? 'PAUSED' : 'RUNNING'}
+              </Badge>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {form.isPaused
+                ? 'Paused — no grades are updated and no emails are sent automatically.'
+                : `Running — checks Google Classroom every ${form.pollingIntervalMinutes} minutes.`}
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <Button
+              variant={form.isPaused ? 'default' : 'destructive'}
+              onClick={() => saveMutation.mutate({ isPaused: !form.isPaused })}
+            >
+              {form.isPaused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+              {form.isPaused ? 'Start Automation' : 'Pause Automation'}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => syncMutation.mutate()}
+              disabled={syncMutation.isPending}
+            >
+              <RefreshCw className={`h-4 w-4 ${syncMutation.isPending ? 'animate-spin' : ''}`} />
+              Sync Now
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
       {statusMsg && (
-        <div className="rounded-lg border border-border bg-card p-3 text-xs flex items-center justify-between">
+        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{statusMsg}</span>
-          <Badge variant={form.isPaused ? 'warning' : 'success'}>
-            {form.isPaused ? 'PAUSED' : 'ACTIVE'}
-          </Badge>
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Grading &amp; Email Settings</CardTitle>
-            <CardDescription>
-              Turn Automatic Full Marks ON to award max marks automatically, or OFF for Manual Grading.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-5 text-sm">
-            <label className="flex items-center justify-between gap-4 cursor-pointer">
-              <div>
-                <div className="font-medium">Automatic Full Marks</div>
-                <div className="text-xs text-muted-foreground">
-                  Award maximum marks automatically when a student turns in an assignment.
-                </div>
+      {/* Simple 3-Switch Controls */}
+      <Card>
+        <CardHeader>
+          <CardTitle>What should happen automatically?</CardTitle>
+          <CardDescription>Turn each feature ON or OFF, then click Save.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5 text-sm">
+          <div className="flex items-center justify-between gap-4 pb-4 border-b border-border">
+            <div>
+              <div className="font-medium">1. Auto-Grade Assignments (Full Marks)</div>
+              <div className="text-xs text-muted-foreground">
+                ON: Give full marks automatically when submitted. OFF: Grade manually.
               </div>
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-primary"
-                checked={form.assignmentsEnabled}
-                onChange={(e) => setForm({ ...form, assignmentsEnabled: e.target.checked })}
-              />
-            </label>
-
-            <label className="flex items-center justify-between gap-4 cursor-pointer">
-              <div>
-                <div className="font-medium">Quiz Score Sync</div>
-                <div className="text-xs text-muted-foreground">
-                  Automatically fetch quiz marks from Google Classroom and Google Forms.
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-primary"
-                checked={form.quizzesEnabled}
-                onChange={(e) => setForm({ ...form, quizzesEnabled: e.target.checked })}
-              />
-            </label>
-
-            <label className="flex items-center justify-between gap-4 cursor-pointer">
-              <div>
-                <div className="font-medium">Send Student Result Emails</div>
-                <div className="text-xs text-muted-foreground">
-                  Email students their marks individually from the connected Teacher Gmail account.
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-primary"
-                checked={form.emailsEnabled}
-                onChange={(e) => setForm({ ...form, emailsEnabled: e.target.checked })}
-              />
-            </label>
-
-            <div className="space-y-1.5 pt-2">
-              <label className="text-xs font-medium text-muted-foreground">
-                Background Sync Interval (Minutes)
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={1440}
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                value={form.pollingIntervalMinutes}
-                onChange={(e) =>
-                  setForm({ ...form, pollingIntervalMinutes: Number(e.target.value) || 5 })
-                }
-              />
             </div>
+            <ToggleSwitch
+              checked={form.assignmentsEnabled}
+              onChange={(val) => setForm({ ...form, assignmentsEnabled: val })}
+            />
+          </div>
 
+          <div className="flex items-center justify-between gap-4 pb-4 border-b border-border">
+            <div>
+              <div className="font-medium">2. Auto-Fetch Quiz Marks</div>
+              <div className="text-xs text-muted-foreground">
+                Automatically collect student quiz scores from Google Forms &amp; Classroom.
+              </div>
+            </div>
+            <ToggleSwitch
+              checked={form.quizzesEnabled}
+              onChange={(val) => setForm({ ...form, quizzesEnabled: val })}
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-4 pb-4 border-b border-border">
+            <div>
+              <div className="font-medium">3. Auto-Send Result Emails</div>
+              <div className="text-xs text-muted-foreground">
+                Email each student their marks from the Teacher&apos;s Gmail account.
+              </div>
+            </div>
+            <ToggleSwitch
+              checked={form.emailsEnabled}
+              onChange={(val) => setForm({ ...form, emailsEnabled: val })}
+            />
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
+            <div>
+              <div className="font-medium">How often to check Google Classroom</div>
+              <div className="text-xs text-muted-foreground">
+                Automatic background check interval.
+              </div>
+            </div>
+            <select
+              className="rounded-md border border-input bg-background px-3 py-2 text-sm sm:w-48"
+              value={form.pollingIntervalMinutes}
+              onChange={(e) =>
+                setForm({ ...form, pollingIntervalMinutes: Number(e.target.value) })
+              }
+            >
+              <option value={2}>Every 2 minutes</option>
+              <option value={5}>Every 5 minutes</option>
+              <option value={15}>Every 15 minutes</option>
+              <option value={30}>Every 30 minutes</option>
+              <option value={60}>Every 1 hour</option>
+            </select>
+          </div>
+
+          <div className="pt-2">
             <Button
               onClick={() =>
                 saveMutation.mutate({
@@ -193,19 +238,38 @@ export function AutomationPage() {
             >
               <Save className="h-4 w-4" /> Save Settings
             </Button>
-          </CardContent>
-        </Card>
+          </div>
+        </CardContent>
+      </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Email Templates &amp; Preview</CardTitle>
-            <CardDescription>Customize student result emails before sending.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4 text-sm">
+      {/* Optional Collapsible Email Template Editor */}
+      <Card>
+        <CardHeader
+          className="cursor-pointer select-none"
+          onClick={() => setShowTemplates(!showTemplates)}
+        >
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Mail className="h-4 w-4 text-primary" />
+              <CardTitle className="text-base">Customize Email Templates (Optional)</CardTitle>
+            </div>
+            {showTemplates ? (
+              <ChevronUp className="h-4 w-4 text-muted-foreground" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-muted-foreground" />
+            )}
+          </div>
+          <CardDescription>
+            Click to edit or preview the email message sent to students.
+          </CardDescription>
+        </CardHeader>
+
+        {showTemplates && (
+          <CardContent className="space-y-5 text-sm border-t border-border pt-4">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-medium text-muted-foreground">
-                  Assignment Email Template
+                  Assignment Email
                 </label>
                 <Button size="sm" variant="ghost" onClick={() => previewTemplate('ASSIGNMENT')}>
                   <Eye className="h-3.5 w-3.5" /> Preview
@@ -219,7 +283,7 @@ export function AutomationPage() {
                 }
               />
               <textarea
-                rows={5}
+                rows={4}
                 className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs font-mono"
                 value={form.assignmentEmailBodyTemplate}
                 onChange={(e) =>
@@ -230,9 +294,7 @@ export function AutomationPage() {
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-muted-foreground">
-                  Quiz Email Template
-                </label>
+                <label className="text-xs font-medium text-muted-foreground">Quiz Email</label>
                 <Button size="sm" variant="ghost" onClick={() => previewTemplate('QUIZ')}>
                   <Eye className="h-3.5 w-3.5" /> Preview
                 </Button>
@@ -243,7 +305,7 @@ export function AutomationPage() {
                 onChange={(e) => setForm({ ...form, quizEmailSubjectTemplate: e.target.value })}
               />
               <textarea
-                rows={5}
+                rows={4}
                 className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs font-mono"
                 value={form.quizEmailBodyTemplate}
                 onChange={(e) => setForm({ ...form, quizEmailBodyTemplate: e.target.value })}
@@ -253,16 +315,20 @@ export function AutomationPage() {
             {previewHtml && (
               <div className="border border-border rounded-lg overflow-hidden">
                 <div className="bg-muted px-3 py-1.5 text-xs font-medium">Rendered Email Preview</div>
-                <iframe
-                  title="Email Preview"
-                  srcDoc={previewHtml}
-                  className="w-full h-64 bg-white"
-                />
+                <iframe title="Email Preview" srcDoc={previewHtml} className="w-full h-64 bg-white" />
               </div>
             )}
+
+            <Button
+              size="sm"
+              onClick={() => saveMutation.mutate(form)}
+              disabled={saveMutation.isPending}
+            >
+              <Save className="h-3.5 w-3.5" /> Save Templates
+            </Button>
           </CardContent>
-        </Card>
-      </div>
+        )}
+      </Card>
     </div>
   );
 }
