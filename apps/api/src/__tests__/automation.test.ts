@@ -264,6 +264,20 @@ describe('Quiz Automation, Gmail Delivery & Pub/Sub Idempotency', () => {
 
     const mockForms: any = {
       forms: {
+        get: vi.fn().mockResolvedValue({
+          data: {
+            items: [
+              {
+                questionItem: {
+                  question: {
+                    questionId: 'q1',
+                    grading: { pointValue: 20 },
+                  },
+                },
+              },
+            ],
+          },
+        }),
         responses: {
           list: vi.fn().mockResolvedValue({
             data: {

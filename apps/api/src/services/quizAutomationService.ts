@@ -247,17 +247,44 @@ export class QuizAutomationService {
     }
 
     // Build questionId -> { pointValue, correctValues } map from Form grading schema
+    // and compute the actual total maximum marks from the Google Form itself.
     const answerKey = new Map<string, { pointValue: number; correctValues: string[] }>();
+    let formTotalPoints = 0;
+
     for (const item of formSchema?.items ?? []) {
       const q = item.questionItem?.question;
-      if (q?.questionId && q.grading?.pointValue && q.grading.correctAnswers?.answers) {
-        answerKey.set(q.questionId, {
-          pointValue: q.grading.pointValue,
-          correctValues: q.grading.correctAnswers.answers
-            .map((a) => a.value ?? '')
-            .filter(Boolean),
-        });
+      if (q?.grading?.pointValue) {
+        formTotalPoints += q.grading.pointValue;
+        if (q.questionId && q.grading.correctAnswers?.answers) {
+          answerKey.set(q.questionId, {
+            pointValue: q.grading.pointValue,
+            correctValues: q.grading.correctAnswers.answers
+              .map((a) => a.value ?? '')
+              .filter(Boolean),
+          });
+        }
       }
+      for (const gq of item.questionGroupItem?.questions ?? []) {
+        if (gq.grading?.pointValue) {
+          formTotalPoints += gq.grading.pointValue;
+          if (gq.questionId && gq.grading.correctAnswers?.answers) {
+            answerKey.set(gq.questionId, {
+              pointValue: gq.grading.pointValue,
+              correctValues: gq.grading.correctAnswers.answers
+                .map((a) => a.value ?? '')
+                .filter(Boolean),
+            });
+          }
+        }
+      }
+    }
+
+    const effectiveMaxPoints =
+      formTotalPoints > 0 ? formTotalPoints : quiz.maxPoints > 0 ? quiz.maxPoints : 100;
+
+    if (formTotalPoints > 0 && quiz.maxPoints !== formTotalPoints) {
+      quiz.maxPoints = formTotalPoints;
+      await quiz.save();
     }
 
     for (const resp of responses) {
@@ -313,7 +340,7 @@ export class QuizAutomationService {
         continue;
       }
 
-      const maxPoints = quiz.maxPoints > 0 ? quiz.maxPoints : 100;
+      const maxPoints = effectiveMaxPoints;
       const pct = Number(((finalScore / maxPoints) * 100).toFixed(2));
 
       await QuizResponseModel.findOneAndUpdate(
