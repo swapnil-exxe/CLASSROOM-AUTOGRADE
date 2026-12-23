@@ -88,7 +88,7 @@ router.get('/google/:purpose/start', (req: Request, res: Response) => {
   req.session.oauthPurpose = purpose;
   req.session.oauthAccountRole = accountRole;
 
-  const url = buildAuthorizationUrl(purpose, state);
+  const url = buildAuthorizationUrl(purpose, state, accountRole);
   res.json({ url });
 });
 
@@ -205,12 +205,36 @@ router.get('/connections', requireAuth, async (req: Request, res: Response) => {
       scopes: [],
     };
 
+  const teacherClassroom = findConn(GoogleAccountRole.TEACHER, GoogleServiceRole.CLASSROOM);
+  const teacherLegacyGmail = connections.find(
+    (c) => c.accountRole === GoogleAccountRole.TEACHER && c.serviceRole === GoogleServiceRole.GMAIL
+  );
+  const teacherMerged =
+    'googleAccountEmail' in teacherClassroom
+      ? {
+          ...teacherClassroom,
+          hasGmailScope: teacherClassroom.scopes.includes(
+            'https://www.googleapis.com/auth/gmail.send'
+          ),
+        }
+      : teacherLegacyGmail
+        ? {
+            ...teacherLegacyGmail,
+            hasGmailScope: true,
+          }
+        : teacherClassroom;
+
   const classroom =
     connections.find((c) => c.serviceRole === GoogleServiceRole.CLASSROOM && !c.isRevoked) ??
-    findConn(GoogleAccountRole.TEACHER, GoogleServiceRole.CLASSROOM);
+    teacherClassroom;
   const gmail =
-    connections.find((c) => c.serviceRole === GoogleServiceRole.GMAIL && !c.isRevoked) ??
-    findConn(GoogleAccountRole.TEACHER, GoogleServiceRole.GMAIL);
+    connections.find(
+      (c) =>
+        !c.isRevoked &&
+        (c.serviceRole === GoogleServiceRole.GMAIL ||
+          (c.accountRole === GoogleAccountRole.TEACHER &&
+            c.scopes.includes('https://www.googleapis.com/auth/gmail.send')))
+    ) ?? findConn(GoogleAccountRole.TEACHER, GoogleServiceRole.GMAIL);
 
   res.json({
     classroom,
@@ -222,10 +246,7 @@ router.get('/connections', requireAuth, async (req: Request, res: Response) => {
       operator: {
         classroom: findConn(GoogleAccountRole.OPERATOR, GoogleServiceRole.CLASSROOM),
       },
-      teacher: {
-        classroom: findConn(GoogleAccountRole.TEACHER, GoogleServiceRole.CLASSROOM),
-        gmail: findConn(GoogleAccountRole.TEACHER, GoogleServiceRole.GMAIL),
-      },
+      teacher: teacherMerged,
     },
   });
 });

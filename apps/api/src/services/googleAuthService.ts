@@ -27,6 +27,8 @@ export const GMAIL_SCOPES = [
   'https://www.googleapis.com/auth/gmail.send',
 ];
 
+export const TEACHER_COMBINED_SCOPES = Array.from(new Set([...CLASSROOM_SCOPES, ...GMAIL_SCOPES]));
+
 export const LOGIN_SCOPES = ['openid', 'email', 'profile'];
 
 export function createOAuth2Client(redirectUri: string): Auth.OAuth2Client {
@@ -49,17 +51,20 @@ export function getRedirectUriForPurpose(
 
 export function buildAuthorizationUrl(
   purpose: 'LOGIN' | 'CLASSROOM' | 'GMAIL',
-  state: string
+  state: string,
+  accountRole?: GoogleAccountRole
 ): string {
   const redirectUri = getRedirectUriForPurpose(purpose);
   const client = createOAuth2Client(redirectUri);
 
   const scopes =
-    purpose === 'CLASSROOM'
-      ? CLASSROOM_SCOPES
-      : purpose === 'GMAIL'
-        ? GMAIL_SCOPES
-        : LOGIN_SCOPES;
+    purpose === 'LOGIN'
+      ? LOGIN_SCOPES
+      : accountRole === GoogleAccountRole.TEACHER
+        ? TEACHER_COMBINED_SCOPES
+        : purpose === 'CLASSROOM'
+          ? CLASSROOM_SCOPES
+          : GMAIL_SCOPES;
 
   return client.generateAuthUrl({
     access_type: purpose === 'LOGIN' ? 'online' : 'offline',
@@ -149,6 +154,19 @@ export async function upsertGoogleConnection(params: {
     { upsert: true, new: true }
   );
 
+  // Safe migration: if TEACHER connects with combined Classroom + Gmail scopes, remove any legacy separate GMAIL row
+  if (
+    accountRole === GoogleAccountRole.TEACHER &&
+    params.serviceRole === GoogleServiceRole.CLASSROOM &&
+    params.scopes.includes('https://www.googleapis.com/auth/gmail.send')
+  ) {
+    await GoogleConnectionModel.deleteOne({
+      userId: params.userId,
+      accountRole: GoogleAccountRole.TEACHER,
+      serviceRole: GoogleServiceRole.GMAIL,
+    });
+  }
+
   await SystemLogModel.create({
     userId: params.userId,
     level: 'INFO',
@@ -178,6 +196,21 @@ export async function getAuthorizedOAuthClient(
       serviceRole,
       isRevoked: false,
     });
+  } else if (serviceRole === GoogleServiceRole.GMAIL) {
+    // Prefer combined TEACHER connection with gmail.send scope, or legacy TEACHER GMAIL connection
+    const teacherCombined = await GoogleConnectionModel.findOne({
+      userId,
+      accountRole: GoogleAccountRole.TEACHER,
+      isRevoked: false,
+      scopes: 'https://www.googleapis.com/auth/gmail.send',
+    });
+    connection =
+      teacherCombined ??
+      (await GoogleConnectionModel.findOne({
+        userId,
+        serviceRole: GoogleServiceRole.GMAIL,
+        isRevoked: false,
+      }));
   } else {
     const candidates = await GoogleConnectionModel.find({
       userId,

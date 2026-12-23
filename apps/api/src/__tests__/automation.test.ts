@@ -64,6 +64,14 @@ describe('Security & Token Encryption', () => {
     expect(url).toContain('prompt=consent');
     expect(url).toContain('state=state-123');
 
+    const teacherCombinedUrl = buildAuthorizationUrl(
+      'CLASSROOM',
+      'state-teacher',
+      GoogleAccountRole.TEACHER
+    );
+    expect(teacherCombinedUrl).toContain('gmail.send');
+    expect(teacherCombinedUrl).toContain('classroom.courses.readonly');
+
     const user = await UserModel.create({ email: 'teacher@school.edu', name: 'Prof. Ada' });
     const conn = await upsertGoogleConnection({
       userId: user._id,

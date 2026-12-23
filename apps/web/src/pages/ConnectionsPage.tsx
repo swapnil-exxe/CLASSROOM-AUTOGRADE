@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link2, Mail, RefreshCw, Unplug, ShieldCheck, AlertCircle, UserCog, GraduationCap, Code2 } from 'lucide-react';
+import { Link2, RefreshCw, Unplug, ShieldCheck, AlertCircle, UserCog, GraduationCap, Code2, AlertTriangle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -13,6 +13,7 @@ interface ConnectionInfo {
   googleAccountEmail?: string;
   email?: string;
   scopes: string[];
+  hasGmailScope?: boolean;
   health: string;
   lastCheckedAt?: string;
   lastRefreshedAt?: string;
@@ -25,7 +26,7 @@ interface ConnectionsResponse {
   accounts?: {
     developer: { classroom: ConnectionInfo };
     operator: { classroom: ConnectionInfo };
-    teacher: { classroom: ConnectionInfo; gmail: ConnectionInfo };
+    teacher: ConnectionInfo;
   };
 }
 
@@ -50,11 +51,11 @@ export function ConnectionsPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['connections'] }),
   });
 
-  const startOAuth = async (purpose: 'CLASSROOM' | 'GMAIL', accountRole: 'DEVELOPER' | 'OPERATOR' | 'TEACHER') => {
+  const startOAuth = async (accountRole: 'DEVELOPER' | 'OPERATOR' | 'TEACHER') => {
     setActionError(null);
     try {
       const { url } = await apiFetch<{ url: string }>(
-        `/api/auth/google/${purpose.toLowerCase()}/start?accountRole=${accountRole}`
+        `/api/auth/google/classroom/start?accountRole=${accountRole}`
       );
       window.location.href = url;
     } catch (err: unknown) {
@@ -68,15 +69,18 @@ export function ConnectionsPage() {
     title: string,
     description: string,
     accountRole: 'DEVELOPER' | 'OPERATOR' | 'TEACHER',
-    serviceRole: 'CLASSROOM' | 'GMAIL',
+    permissionLabel: string,
     conn?: ConnectionInfo,
     icon?: React.ReactNode
   ) => {
     const email = conn?.googleAccountEmail || conn?.email;
     const isConnected = Boolean(email) && conn?.health !== 'DISCONNECTED';
+    const serviceRole = conn?.serviceRole ?? 'CLASSROOM';
+    const missingGmailOnTeacher =
+      accountRole === 'TEACHER' && isConnected && conn?.hasGmailScope === false;
 
     return (
-      <Card key={`${accountRole}-${serviceRole}`}>
+      <Card key={accountRole}>
         <CardHeader>
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -100,14 +104,14 @@ export function ConnectionsPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-4 text-sm">
-          <div className="rounded-lg bg-muted/50 p-3 space-y-1.5">
+          <div className="rounded-xl bg-muted/50 p-3 space-y-1.5">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Connected Account</span>
               <span className="font-medium">{email || 'Not connected'}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Permission Type</span>
-              <span className="font-mono text-xs">{serviceRole}</span>
+              <span className="font-mono text-xs">{permissionLabel}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Last Token Check</span>
@@ -117,8 +121,18 @@ export function ConnectionsPage() {
             </div>
           </div>
 
+          {missingGmailOnTeacher && (
+            <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300 bg-amber-500/15 border border-amber-500/30 p-2.5 rounded-xl">
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>
+                Gmail sending permission is not yet authorized on this Teacher token. Click{' '}
+                <strong>Reconnect</strong> to authorize Classroom + Gmail together.
+              </span>
+            </div>
+          )}
+
           {conn?.lastError && (
-            <div className="text-xs text-destructive bg-destructive/10 p-2.5 rounded-md">
+            <div className="text-xs text-destructive bg-destructive/10 p-2.5 rounded-xl">
               {conn.lastError}
             </div>
           )}
@@ -132,7 +146,7 @@ export function ConnectionsPage() {
                 {conn.scopes.map((s) => (
                   <span
                     key={s}
-                    className="text-[11px] px-2 py-0.5 rounded bg-secondary text-secondary-foreground font-mono"
+                    className="text-[11px] px-2 py-0.5 rounded-lg bg-secondary text-secondary-foreground font-mono"
                   >
                     {s.replace('https://www.googleapis.com/auth/', '')}
                   </span>
@@ -142,9 +156,9 @@ export function ConnectionsPage() {
           )}
 
           <div className="flex flex-wrap gap-2 pt-2">
-            <Button onClick={() => startOAuth(serviceRole, accountRole)}>
+            <Button onClick={() => startOAuth(accountRole)}>
               <Link2 className="h-4 w-4" />
-              {isConnected ? 'Reconnect' : 'Connect'}
+              {isConnected ? 'Reconnect' : 'Connect Google'}
             </Button>
             {isConnected && (
               <>
@@ -175,48 +189,40 @@ export function ConnectionsPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Google Connections</h1>
         <p className="text-sm text-muted-foreground">
-          Independent OAuth 2.0 authorizations for Teacher (Classroom + Gmail), Operator (Classroom co-teacher), and Developer (admin/testing).
+          Three independent OAuth 2.0 authorizations: Teacher (Google Classroom + Gmail), Operator (Google Classroom), and Developer (Google Classroom).
         </p>
       </div>
 
       {actionError && (
-        <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
+        <div className="flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
           <AlertCircle className="h-4 w-4" /> {actionError}
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {renderCard(
-          'Teacher — Google Classroom',
-          'Course owner account for Classroom sync, grading, and Forms quiz retrieval.',
+          'Teacher Account — Google Classroom + Gmail',
+          'Course owner account for Classroom sync, grading, quizzes, Drive previews, and student result emails.',
           'TEACHER',
-          'CLASSROOM',
-          data?.accounts?.teacher.classroom ?? data?.classroom,
-          <GraduationCap className="h-5 w-5 text-primary" />
+          'CLASSROOM + GMAIL',
+          data?.accounts?.teacher ?? data?.classroom,
+          <GraduationCap className="h-5 w-5 text-[#AF6EFF]" />
         )}
         {renderCard(
-          'Teacher — Gmail Sender',
-          'Official sender of all student assignment and quiz result emails.',
-          'TEACHER',
-          'GMAIL',
-          data?.accounts?.teacher.gmail ?? data?.gmail,
-          <Mail className="h-5 w-5 text-primary" />
-        )}
-        {renderCard(
-          'Operator — Google Classroom',
+          'Operator Account — Google Classroom',
           'Co-teacher personal Gmail account for Classroom integration & monitoring.',
           'OPERATOR',
           'CLASSROOM',
           data?.accounts?.operator.classroom,
-          <UserCog className="h-5 w-5 text-primary" />
+          <UserCog className="h-5 w-5 text-[#AF6EFF]" />
         )}
         {renderCard(
-          'Developer — Google Classroom',
+          'Developer Account — Google Classroom',
           'Cloud project owner account for initial integration & diagnostics.',
           'DEVELOPER',
           'CLASSROOM',
           data?.accounts?.developer.classroom,
-          <Code2 className="h-5 w-5 text-primary" />
+          <Code2 className="h-5 w-5 text-[#AF6EFF]" />
         )}
       </div>
     </div>
