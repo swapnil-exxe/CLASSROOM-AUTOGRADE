@@ -110,14 +110,13 @@ export function QuizzesPage() {
                 <th className="p-3.5 font-medium">Marks Obtained</th>
                 <th className="p-3.5 font-medium">Maximum Marks</th>
                 <th className="p-3.5 font-medium">Percentage</th>
-                <th className="p-3.5 font-medium">Source</th>
                 <th className="p-3.5 font-medium">Email Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {items.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="p-8 text-center text-muted-foreground">
+                  <td colSpan={7} className="p-8 text-center text-muted-foreground">
                     No quiz results fetched yet.
                   </td>
                 </tr>
@@ -133,7 +132,6 @@ export function QuizzesPage() {
                     <td className="p-3.5 font-semibold">{q.obtainedPoints ?? '—'}</td>
                     <td className="p-3.5">{q.maxPoints}</td>
                     <td className="p-3.5">{q.percentage !== undefined ? `${q.percentage}%` : '—'}</td>
-                    <td className="p-3.5 text-xs text-muted-foreground">{q.scoreSource}</td>
                     <td className="p-3.5">
                       <Badge
                         variant={
