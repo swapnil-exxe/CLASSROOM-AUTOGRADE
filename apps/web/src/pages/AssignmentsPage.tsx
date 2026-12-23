@@ -24,6 +24,7 @@ interface AssignmentItem {
   compatibilityStatus: string;
   submissionStats: {
     total: number;
+    submitted?: number;
     pending: number;
     graded: number;
     unsupported: number;
@@ -172,7 +173,7 @@ export function AssignmentsPage() {
                 <th className="p-3.5 font-medium">Assignment</th>
                 <th className="p-3.5 font-medium">Course</th>
                 <th className="p-3.5 font-medium">Max Marks</th>
-                <th className="p-3.5 font-medium">Submissions</th>
+                <th className="p-3.5 font-medium">Submitted</th>
                 <th className="p-3.5 font-medium">Pending</th>
                 <th className="p-3.5 font-medium">Grading Status</th>
                 <th className="p-3.5 font-medium text-right">Action</th>
@@ -191,7 +192,10 @@ export function AssignmentsPage() {
                     <td className="p-3.5 font-medium">{a.title}</td>
                     <td className="p-3.5 text-muted-foreground text-xs">{a.courseName}</td>
                     <td className="p-3.5 tabular-nums">{a.maxPoints}</td>
-                    <td className="p-3.5 tabular-nums">{a.submissionStats.total}</td>
+                    <td className="p-3.5 tabular-nums">
+                      <span className="font-semibold">{a.submissionStats.submitted ?? 0}</span>
+                      <span className="text-muted-foreground text-xs"> / {a.submissionStats.total}</span>
+                    </td>
                     <td className="p-3.5">
                       {a.submissionStats.pending > 0 ? (
                         <Badge variant="warning">{a.submissionStats.pending} pending</Badge>
@@ -247,7 +251,7 @@ export function AssignmentsPage() {
                 </div>
                 <div className="flex items-center justify-between text-xs text-muted-foreground">
                   <span>Max: <strong className="text-foreground">{a.maxPoints}</strong></span>
-                  <span>Total: <strong className="text-foreground">{a.submissionStats.total}</strong></span>
+                  <span>Submitted: <strong className="text-foreground">{a.submissionStats.submitted ?? 0}/{a.submissionStats.total}</strong></span>
                   <span>Pending: <strong className="text-foreground">{a.submissionStats.pending}</strong></span>
                 </div>
                 <Button

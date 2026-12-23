@@ -314,13 +314,23 @@ router.get('/assignments', async (req: Request, res: Response) => {
         $group: {
           _id: '$courseworkId',
           total: { $sum: 1 },
+          submitted: {
+            $sum: {
+              $cond: [{ $in: ['$submissionState', ['TURNED_IN', 'RETURNED']] }, 1, 0],
+            },
+          },
           pending: {
             $sum: {
               $cond: [
                 {
                   $and: [
                     { $in: ['$submissionState', ['TURNED_IN', 'RETURNED']] },
-                    { $eq: [{ $ifNull: ['$obtainedPoints', '$assignedGrade'] }, null] },
+                    {
+                      $eq: [
+                        { $ifNull: ['$obtainedPoints', { $ifNull: ['$assignedGrade', null] }] },
+                        null,
+                      ],
+                    },
                   ],
                 },
                 1,
@@ -334,7 +344,12 @@ router.get('/assignments', async (req: Request, res: Response) => {
                 {
                   $or: [
                     { $eq: ['$processingState', ProcessingState.GRADED_AND_RETURNED] },
-                    { $ne: [{ $ifNull: ['$obtainedPoints', '$assignedGrade'] }, null] },
+                    {
+                      $ne: [
+                        { $ifNull: ['$obtainedPoints', { $ifNull: ['$assignedGrade', null] }] },
+                        null,
+                      ],
+                    },
                   ],
                 },
                 1,
@@ -367,6 +382,7 @@ router.get('/assignments', async (req: Request, res: Response) => {
       courseName: (a.courseId as { name?: string })?.name ?? 'Unknown Course',
       submissionStats: {
         total: stats?.total ?? 0,
+        submitted: stats?.submitted ?? 0,
         pending: stats?.pending ?? 0,
         graded: stats?.graded ?? 0,
         unsupported: stats?.unsupported ?? 0,
