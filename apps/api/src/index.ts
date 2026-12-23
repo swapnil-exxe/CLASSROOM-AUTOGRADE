@@ -2,15 +2,33 @@ import { env } from './config/env';
 import { connectDatabase } from './db/connection';
 import { createApp } from './app';
 import { queueService } from './services/queueService';
+import { syncOrchestrator } from './services/syncOrchestrator';
 import { workerService } from './services/workerService';
 import { logger } from './utils/logger';
 
 async function bootstrap() {
   await connectDatabase();
 
-  queueService.init(async (payload) => {
-    await workerService.runReconciliationForUser(payload.userId);
+  queueService.init({
+    'account-sync': async (payload) => {
+      if (payload.accountRole) {
+        await syncOrchestrator.syncSingleAccount(payload.userId, payload.accountRole, payload.trigger);
+      } else {
+        await syncOrchestrator.syncAllConnectedAccounts(payload.userId, payload.trigger);
+      }
+    },
+    'course-sync': async (payload) => {
+      await syncOrchestrator.syncAllConnectedAccounts(payload.userId, payload.trigger);
+    },
+    'quiz-sync': async (payload) => {
+      await syncOrchestrator.syncAllConnectedAccounts(payload.userId, payload.trigger);
+    },
+    'grade-sync': async (payload) => {
+      await workerService.runReconciliationForUser(payload.userId);
+    },
   });
+
+  await syncOrchestrator.recoverInterruptedSyncs();
 
   const app = createApp();
   const server = app.listen(env.PORT, () => {

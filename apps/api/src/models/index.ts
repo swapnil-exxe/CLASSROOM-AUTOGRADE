@@ -10,3 +10,4 @@ export * from './NotificationEvent';
 export * from './AutomationSettings';
 export * from './SystemLog';
 export * from './Student';
+export * from './SyncState';

@@ -1,74 +1,157 @@
 import { Queue, Worker, Job } from 'bullmq';
 import IORedis from 'ioredis';
+import { GoogleAccountRole } from '@autograde/shared';
 import { env } from '../config/env';
+import { SystemLogModel } from '../models';
 import { logger } from '../utils/logger';
+
+export const SYNC_QUEUE_NAMES = [
+  'account-sync',
+  'course-sync',
+  'student-sync',
+  'assignment-sync',
+  'submission-sync',
+  'quiz-sync',
+  'drive-sync',
+  'grade-sync',
+  'email-dispatch',
+] as const;
+
+export type SyncQueueName = (typeof SYNC_QUEUE_NAMES)[number];
 
 export interface SyncJobPayload {
   userId: string;
-  trigger: 'SCHEDULED' | 'PUBSUB' | 'MANUAL';
+  accountRole?: GoogleAccountRole;
+  trigger: 'LOGIN' | 'CONNECT' | 'SCHEDULED' | 'PUBSUB' | 'MANUAL' | 'RECOVERY';
+  resourceId?: string;
 }
 
 export class QueueService {
   private connection: IORedis | null = null;
-  private syncQueue: Queue<SyncJobPayload> | null = null;
-  private syncWorker: Worker<SyncJobPayload> | null = null;
+  private queues = new Map<SyncQueueName, Queue<SyncJobPayload>>();
+  private workers: Worker<SyncJobPayload>[] = [];
+  private inProcessPending = 0;
 
   isRedisEnabled(): boolean {
     return Boolean(env.REDIS_URL && env.REDIS_URL.trim().length > 0);
   }
 
-  init(onSyncJob: (payload: SyncJobPayload) => Promise<void>) {
+  init(handlers: Partial<Record<SyncQueueName, (payload: SyncJobPayload) => Promise<void>>>) {
     if (!this.isRedisEnabled()) {
-      logger.info('REDIS_URL not configured — using in-process background worker fallback');
+      logger.info('REDIS_URL not configured — using in-process background queue fallback');
       return;
     }
 
     try {
       this.connection = new IORedis(env.REDIS_URL, { maxRetriesPerRequest: null });
-      this.syncQueue = new Queue<SyncJobPayload>('classroom-sync', {
-        connection: this.connection as never,
-        defaultJobOptions: {
-          attempts: 5,
-          backoff: { type: 'exponential', delay: 5000 },
-          removeOnComplete: 100,
-          removeOnFail: 200,
-        },
-      });
 
-      this.syncWorker = new Worker<SyncJobPayload>(
-        'classroom-sync',
-        async (job: Job<SyncJobPayload>) => {
-          await onSyncJob(job.data);
-        },
-        { connection: this.connection as never, concurrency: 3 }
-      );
+      for (const name of SYNC_QUEUE_NAMES) {
+        const q = new Queue<SyncJobPayload>(name, {
+          connection: this.connection as never,
+          defaultJobOptions: {
+            attempts: 5,
+            backoff: { type: 'exponential', delay: 4000 },
+            removeOnComplete: 100,
+            removeOnFail: 200,
+          },
+        });
+        this.queues.set(name, q);
 
-      this.syncWorker.on('failed', (job, err) => {
-        logger.error({ jobId: job?.id, err }, 'BullMQ sync job failed');
-      });
+        const handler = handlers[name];
+        if (handler) {
+          const worker = new Worker<SyncJobPayload>(
+            name,
+            async (job: Job<SyncJobPayload>) => {
+              await handler(job.data);
+            },
+            { connection: this.connection as never, concurrency: name === 'account-sync' ? 2 : 3 }
+          );
 
-      logger.info('BullMQ + Redis queues initialized');
+          worker.on('failed', async (job, err) => {
+            logger.error({ queue: name, jobId: job?.id, err }, 'BullMQ job failed');
+            if (job && job.attemptsMade >= (job.opts.attempts ?? 5)) {
+              await SystemLogModel.create({
+                userId: job.data.userId,
+                level: 'ERROR',
+                category: 'WORKER',
+                message: `Dead-lettered job in ${name}: ${err.message}`,
+                details: { queue: name, jobId: job.id, trigger: job.data.trigger },
+              }).catch(() => {});
+            }
+          });
+
+          this.workers.push(worker);
+        }
+      }
+
+      logger.info({ queues: SYNC_QUEUE_NAMES.length }, 'BullMQ + Redis queues initialized');
     } catch (err) {
       logger.error({ err }, 'Failed to initialize BullMQ/Redis; falling back to in-process execution');
       this.connection = null;
-      this.syncQueue = null;
+      this.queues.clear();
     }
+  }
+
+  async enqueue(
+    queueName: SyncQueueName,
+    payload: SyncJobPayload,
+    directFallback: () => Promise<unknown>
+  ) {
+    const queue = this.queues.get(queueName);
+    if (queue) {
+      try {
+        const bucket = Math.floor(Date.now() / 10000);
+        await queue.add(`${queueName}-${payload.userId}`, payload, {
+          jobId: `${queueName}-${payload.userId}-${payload.accountRole ?? 'ALL'}-${bucket}`,
+        });
+        return { queued: true, driver: 'bullmq' as const };
+      } catch (err) {
+        logger.warn({ err, queueName }, 'Redis enqueue failed, executing via in-process fallback');
+      }
+    }
+
+    // Non-blocking in-process background execution when Redis is unavailable
+    this.inProcessPending++;
+    setImmediate(() => {
+      directFallback()
+        .catch((err) => logger.error({ err, queueName }, 'In-process job failed'))
+        .finally(() => {
+          this.inProcessPending = Math.max(0, this.inProcessPending - 1);
+        });
+    });
+
+    return { queued: false, driver: 'in-process' as const };
   }
 
   async enqueueSync(payload: SyncJobPayload, directFallback: () => Promise<unknown>) {
-    if (this.syncQueue) {
-      await this.syncQueue.add(`sync-${payload.userId}`, payload, {
-        jobId: `sync-${payload.userId}-${Math.floor(Date.now() / 10000)}`,
-      });
-      return { queued: true, driver: 'bullmq' };
+    return this.enqueue('account-sync', payload, directFallback);
+  }
+
+  async getQueueStats() {
+    let pending = this.inProcessPending;
+    const perQueue: Record<string, number> = {};
+
+    for (const [name, q] of this.queues.entries()) {
+      try {
+        const counts = await q.getJobCounts('waiting', 'active', 'delayed');
+        const total = (counts.waiting ?? 0) + (counts.active ?? 0) + (counts.delayed ?? 0);
+        perQueue[name] = total;
+        pending += total;
+      } catch {
+        perQueue[name] = 0;
+      }
     }
-    const result = await directFallback();
-    return { queued: false, driver: 'in-process', result };
+
+    return {
+      driver: this.queues.size > 0 ? 'bullmq' : 'in-process',
+      pendingJobs: pending,
+      perQueue,
+    };
   }
 
   async close() {
-    await this.syncWorker?.close();
-    await this.syncQueue?.close();
+    await Promise.all(this.workers.map((w) => w.close()));
+    await Promise.all(Array.from(this.queues.values()).map((q) => q.close()));
     await this.connection?.quit();
   }
 }

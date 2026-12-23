@@ -295,6 +295,14 @@ export class ClassroomSyncService {
     let total = 0;
 
     for (const cw of courseworks) {
+      const existingSubs = await SubmissionModel.find({
+        userId,
+        courseworkId: cw._id,
+      })
+        .select('googleSubmissionId classroomUpdateTime teacherApproved teacherOverridden obtainedPoints')
+        .lean();
+      const existingBySubId = new Map(existingSubs.map((e) => [e.googleSubmissionId, e]));
+
       let pageToken: string | undefined;
       do {
         const res = await classroom.courses.courseWork.studentSubmissions.list({
@@ -311,6 +319,16 @@ export class ClassroomSyncService {
           const isTurnedInOrReturned =
             state === SubmissionState.TURNED_IN || state === SubmissionState.RETURNED;
           const updateDate = sub.updateTime ? new Date(sub.updateTime) : undefined;
+
+          const existing = existingBySubId.get(sub.id);
+          // Incremental data-integrity guard: never overwrite newer DB state with older API data
+          if (
+            existing?.classroomUpdateTime &&
+            updateDate &&
+            existing.classroomUpdateTime.getTime() > updateDate.getTime()
+          ) {
+            continue;
+          }
 
           const extractedAttachments = (sub.assignmentSubmission?.attachments ?? []).map((att) => {
             if (att.driveFile) {

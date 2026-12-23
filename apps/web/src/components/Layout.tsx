@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   LayoutDashboard,
@@ -23,9 +23,14 @@ import {
   Search,
   Bell,
   ChevronRight,
+  RefreshCw,
+  CheckCircle2,
+  AlertTriangle,
 } from 'lucide-react';
 import { Button } from './ui/button';
+import { Badge } from './ui/badge';
 import { cn, apiFetch } from '@/lib/api';
+import { useSyncEvents } from '@/hooks/useSyncEvents';
 
 const navItems = [
   { to: '/', label: 'Overview', icon: LayoutDashboard },
@@ -61,6 +66,26 @@ interface NotificationItem {
   timestamp: string;
 }
 
+interface SyncStatusResponse {
+  accounts: Array<{
+    accountRole: string;
+    status: 'IDLE' | 'SYNCING' | 'UP_TO_DATE' | 'DELAYED' | 'CONNECTION_EXPIRED' | 'FAILED';
+    currentResource?: string;
+    lastSuccessfulSyncAt?: string;
+    lastError?: string;
+  }>;
+  connections: Array<{
+    accountRole: string;
+    serviceRole: string;
+    googleAccountEmail: string;
+    health: string;
+  }>;
+  queue: {
+    driver: string;
+    pendingJobs: number;
+  };
+}
+
 export function Layout({
   user,
   onLogout,
@@ -70,15 +95,25 @@ export function Layout({
 }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  useSyncEvents();
+
   const [dark, setDark] = useState(() => localStorage.getItem('theme') === 'dark');
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebarCollapsed') === 'true');
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const [searchTerm, setSearchTerm] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const topNavRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 250);
+    return () => clearTimeout(t);
+  }, [searchTerm]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
@@ -93,6 +128,7 @@ export function Layout({
     setMobileOpen(false);
     setSearchOpen(false);
     setNotifOpen(false);
+    setSyncOpen(false);
     setProfileOpen(false);
   }, [location.pathname]);
 
@@ -101,6 +137,7 @@ export function Layout({
       if (topNavRef.current && !topNavRef.current.contains(e.target as Node)) {
         setSearchOpen(false);
         setNotifOpen(false);
+        setSyncOpen(false);
         setProfileOpen(false);
       }
     };
@@ -109,9 +146,20 @@ export function Layout({
   }, []);
 
   const { data: searchResults } = useQuery({
-    queryKey: ['global-search', searchTerm],
-    queryFn: () => apiFetch<SearchResults>(`/api/search?q=${encodeURIComponent(searchTerm)}`),
-    enabled: searchTerm.trim().length >= 2,
+    queryKey: ['global-search', debouncedSearch],
+    queryFn: () => apiFetch<SearchResults>(`/api/search?q=${encodeURIComponent(debouncedSearch)}`),
+    enabled: debouncedSearch.length >= 2,
+  });
+
+  const { data: syncStatus } = useQuery({
+    queryKey: ['sync-status'],
+    queryFn: () => apiFetch<SyncStatusResponse>('/api/sync/status'),
+    refetchInterval: 30_000,
+  });
+
+  const retrySyncMutation = useMutation({
+    mutationFn: () => apiFetch('/api/automation/sync', { method: 'POST' }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['sync-status'] }),
   });
 
   const { data: overviewData } = useQuery({
@@ -258,8 +306,129 @@ export function Layout({
             </div>
           </div>
 
-          {/* Right Controls: Global Search + Notifications + User Avatar */}
+          {/* Right Controls: Sync Status + Global Search + Notifications + User Avatar */}
           <div className="flex items-center gap-2 sm:gap-3">
+            {/* Unobtrusive Sync Status Pill */}
+            <div className="relative">
+              {(() => {
+                const accounts = syncStatus?.accounts ?? [];
+                const isSyncing = accounts.some((a) => a.status === 'SYNCING');
+                const activeResource = accounts.find((a) => a.status === 'SYNCING')?.currentResource;
+                const hasExpired = accounts.some((a) => a.status === 'CONNECTION_EXPIRED');
+                const hasFailed = accounts.some((a) => a.status === 'FAILED');
+                const lastSuccess = accounts
+                  .map((a) => a.lastSuccessfulSyncAt)
+                  .filter(Boolean)
+                  .sort()
+                  .pop();
+
+                const label = isSyncing
+                  ? activeResource
+                    ? `Syncing ${activeResource}...`
+                    : 'Syncing...'
+                  : hasExpired
+                    ? 'Connection expired'
+                    : hasFailed
+                      ? 'Sync failed'
+                      : lastSuccess
+                        ? 'All data up to date'
+                        : 'Ready';
+
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSyncOpen(!syncOpen);
+                      setNotifOpen(false);
+                      setProfileOpen(false);
+                    }}
+                    className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium hover:bg-muted transition-colors active:scale-[0.97]"
+                  >
+                    {isSyncing ? (
+                      <RefreshCw className="h-3 w-3 animate-spin text-[#AF6EFF]" />
+                    ) : hasExpired || hasFailed ? (
+                      <AlertTriangle className="h-3 w-3 text-amber-500" />
+                    ) : (
+                      <CheckCircle2 className="h-3 w-3 text-emerald-500" />
+                    )}
+                    <span>{label}</span>
+                  </button>
+                );
+              })()}
+
+              <AnimatePresence>
+                {syncOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                    transition={{ type: 'spring', bounce: 0, duration: 0.2 }}
+                    className="absolute right-0 mt-2 w-80 rounded-2xl border border-border bg-card shadow-xl p-3.5 z-50 text-xs space-y-3"
+                  >
+                    <div className="flex items-center justify-between pb-2 border-b border-border">
+                      <span className="font-semibold">Synchronization Status</span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {syncStatus?.queue?.pendingJobs ?? 0} pending jobs
+                      </span>
+                    </div>
+
+                    {(syncStatus?.accounts ?? []).length === 0 ? (
+                      <div className="text-muted-foreground py-2">
+                        No Classroom accounts synced yet.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {(syncStatus?.accounts ?? []).map((acc) => (
+                          <div key={acc.accountRole} className="rounded-xl bg-muted/40 p-2.5 space-y-1">
+                            <div className="flex items-center justify-between">
+                              <span className="font-semibold">{acc.accountRole}</span>
+                              <Badge
+                                variant={
+                                  acc.status === 'UP_TO_DATE'
+                                    ? 'success'
+                                    : acc.status === 'SYNCING'
+                                      ? 'default'
+                                      : 'warning'
+                                }
+                              >
+                                {acc.status}
+                              </Badge>
+                            </div>
+                            {acc.currentResource && (
+                              <div className="text-[11px] text-muted-foreground">
+                                Syncing: {acc.currentResource}
+                              </div>
+                            )}
+                            {acc.lastSuccessfulSyncAt && (
+                              <div className="text-[11px] text-muted-foreground">
+                                Last success: {new Date(acc.lastSuccessfulSyncAt).toLocaleString()}
+                              </div>
+                            )}
+                            {acc.lastError && (
+                              <div className="text-[11px] text-destructive truncate">
+                                {acc.lastError}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="w-full"
+                      disabled={retrySyncMutation.isPending}
+                      onClick={() => retrySyncMutation.mutate()}
+                    >
+                      <RefreshCw className={`h-3 w-3 ${retrySyncMutation.isPending ? 'animate-spin' : ''}`} />
+                      Sync Now
+                    </Button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
             {/* Global Search */}
             <div className="relative hidden sm:block w-56 md:w-72">
               <Search className="h-4 w-4 absolute left-3 top-2.5 text-muted-foreground pointer-events-none" />

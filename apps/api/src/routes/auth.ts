@@ -11,6 +11,7 @@ import {
   exchangeCodeAndFetchProfile,
   upsertGoogleConnection,
 } from '../services/googleAuthService';
+import { syncOrchestrator } from '../services/syncOrchestrator';
 import { logger } from '../utils/logger';
 
 const router = Router();
@@ -26,6 +27,14 @@ router.get('/me', async (req: Request, res: Response) => {
     res.json({ authenticated: false, user: null });
     return;
   }
+
+  // Trigger non-blocking background sync on session resume if stale (> 3 minutes)
+  const settings = await AutomationSettingsModel.findOne({ userId: user._id }).lean();
+  const staleMs = 3 * 60 * 1000;
+  if (!settings?.lastWorkerRunAt || Date.now() - new Date(settings.lastWorkerRunAt).getTime() > staleMs) {
+    syncOrchestrator.triggerLoginSync(String(user._id)).catch(() => {});
+  }
+
   res.json({
     authenticated: true,
     user: {
@@ -129,6 +138,9 @@ async function handleOAuthCallback(
       req.session.oauthState = undefined;
       req.session.oauthPurpose = undefined;
 
+      // Immediately start non-blocking background sync on login
+      syncOrchestrator.triggerLoginSync(String(user._id)).catch(() => {});
+
       res.redirect(`${env.FRONTEND_URL}/`);
       return;
     }
@@ -158,6 +170,10 @@ async function handleOAuthCallback(
     req.session.oauthState = undefined;
     req.session.oauthPurpose = undefined;
     req.session.oauthAccountRole = undefined;
+
+    if (serviceRole === GoogleServiceRole.CLASSROOM) {
+      syncOrchestrator.triggerAccountSync(req.session.userId, accountRole).catch(() => {});
+    }
 
     res.redirect(
       `${env.FRONTEND_URL}/connections?connected=${serviceRole.toLowerCase()}`

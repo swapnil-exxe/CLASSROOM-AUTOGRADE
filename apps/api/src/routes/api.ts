@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { Router, Request, Response } from 'express';
 import {
   AutomationSettingsSchema,
@@ -30,10 +31,16 @@ import { queueService } from '../services/queueService';
 import { quizAutomationService } from '../services/quizAutomationService';
 import { studentTrackingService } from '../services/studentTrackingService';
 import { submissionPreviewService } from '../services/submissionPreviewService';
+import { syncEventBus } from '../services/syncEventBus';
+import { syncOrchestrator } from '../services/syncOrchestrator';
 import { workerService } from '../services/workerService';
 import studentsRouter from './students';
 
 const router = Router();
+
+function coursesMatchUserId(userId: string) {
+  return new mongoose.Types.ObjectId(userId);
+}
 
 router.use(requireAuth);
 router.use('/students', studentsRouter);
@@ -250,24 +257,35 @@ router.get('/overview', async (req: Request, res: Response) => {
   });
 });
 
-// 2. Courses
+// 2. Courses (O(1) aggregation instead of N+1 queries)
 router.get('/courses', async (req: Request, res: Response) => {
   const userId = req.session.userId!;
-  const courses = await CourseModel.find({ userId }).sort({ name: 1 }).lean();
+  const [courses, counts] = await Promise.all([
+    CourseModel.find({ userId }).sort({ name: 1 }).lean(),
+    CourseworkModel.aggregate([
+      { $match: { userId: coursesMatchUserId(userId) } },
+      {
+        $group: {
+          _id: { courseId: '$courseId', kind: '$kind' },
+          count: { $sum: 1 },
+        },
+      },
+    ]),
+  ]);
 
-  const enriched = await Promise.all(
-    courses.map(async (c) => {
-      const [assignmentCount, quizCount] = await Promise.all([
-        CourseworkModel.countDocuments({ userId, courseId: c._id, kind: CourseworkKind.ASSIGNMENT }),
-        CourseworkModel.countDocuments({
-          userId,
-          courseId: c._id,
-          kind: { $in: [CourseworkKind.QUIZ_ASSIGNMENT, CourseworkKind.GOOGLE_FORMS_QUIZ] },
-        }),
-      ]);
-      return { ...c, assignmentCount, quizCount };
-    })
-  );
+  const countMap = new Map<string, { assignments: number; quizzes: number }>();
+  for (const row of counts) {
+    const cid = String(row._id.courseId);
+    const entry = countMap.get(cid) ?? { assignments: 0, quizzes: 0 };
+    if (row._id.kind === CourseworkKind.ASSIGNMENT) entry.assignments += row.count;
+    else entry.quizzes += row.count;
+    countMap.set(cid, entry);
+  }
+
+  const enriched = courses.map((c) => {
+    const stats = countMap.get(String(c._id)) ?? { assignments: 0, quizzes: 0 };
+    return { ...c, assignmentCount: stats.assignments, quizCount: stats.quizzes };
+  });
 
   res.json({ courses: enriched });
 });
@@ -282,67 +300,83 @@ router.get('/courses/:courseId/students', async (req: Request, res: Response) =>
   res.json(result);
 });
 
-// 3. Assignments
+// 3. Assignments (O(1) aggregation instead of N+1 queries)
 router.get('/assignments', async (req: Request, res: Response) => {
   const userId = req.session.userId!;
-  const assignments = await CourseworkModel.find({
-    userId,
-    kind: CourseworkKind.ASSIGNMENT,
-  })
-    .populate('courseId', 'name section')
-    .sort({ updatedAt: -1 })
-    .lean();
-
-  const enriched = await Promise.all(
-    assignments.map(async (a) => {
-      const [totalSubs, pendingSubs, gradedSubs, unsupportedSubs, sentEmails, failedEmails] = await Promise.all([
-        SubmissionModel.countDocuments({ userId, courseworkId: a._id }),
-        SubmissionModel.countDocuments({
-          userId,
-          courseworkId: a._id,
-          submissionState: { $in: ['TURNED_IN', 'RETURNED'] },
-          obtainedPoints: { $exists: false },
-          assignedGrade: { $exists: false },
-        }),
-        SubmissionModel.countDocuments({
-          userId,
-          courseworkId: a._id,
-          $or: [
-            { processingState: ProcessingState.GRADED_AND_RETURNED },
-            { obtainedPoints: { $ne: null } },
-            { assignedGrade: { $ne: null } },
-          ],
-        }),
-        SubmissionModel.countDocuments({
-          userId,
-          courseworkId: a._id,
-          processingState: ProcessingState.UNSUPPORTED_CLASSROOM_API,
-        }),
-        SubmissionModel.countDocuments({
-          userId,
-          courseworkId: a._id,
-          emailStatus: EmailStatus.SENT,
-        }),
-        SubmissionModel.countDocuments({
-          userId,
-          courseworkId: a._id,
-          emailStatus: EmailStatus.FAILED,
-        }),
-      ]);
-
-      return {
-        ...a,
-        courseName: (a.courseId as { name?: string })?.name ?? 'Unknown Course',
-        submissionStats: {
-          total: totalSubs,
-          pending: pendingSubs,
-          graded: gradedSubs,
-          unsupported: unsupportedSubs,
+  const [assignments, subAgg] = await Promise.all([
+    CourseworkModel.find({ userId, kind: CourseworkKind.ASSIGNMENT })
+      .populate('courseId', 'name section')
+      .sort({ updatedAt: -1 })
+      .lean(),
+    SubmissionModel.aggregate([
+      { $match: { userId: coursesMatchUserId(userId) } },
+      {
+        $group: {
+          _id: '$courseworkId',
+          total: { $sum: 1 },
+          pending: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $in: ['$submissionState', ['TURNED_IN', 'RETURNED']] },
+                    { $eq: [{ $ifNull: ['$obtainedPoints', '$assignedGrade'] }, null] },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+          graded: {
+            $sum: {
+              $cond: [
+                {
+                  $or: [
+                    { $eq: ['$processingState', ProcessingState.GRADED_AND_RETURNED] },
+                    { $ne: [{ $ifNull: ['$obtainedPoints', '$assignedGrade'] }, null] },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+          unsupported: {
+            $sum: {
+              $cond: [{ $eq: ['$processingState', ProcessingState.UNSUPPORTED_CLASSROOM_API] }, 1, 0],
+            },
+          },
+          sentEmails: {
+            $sum: { $cond: [{ $eq: ['$emailStatus', EmailStatus.SENT] }, 1, 0] },
+          },
+          failedEmails: {
+            $sum: { $cond: [{ $eq: ['$emailStatus', EmailStatus.FAILED] }, 1, 0] },
+          },
         },
-        emailStats: { sent: sentEmails, failed: failedEmails },
-      };
-    })
-  );
+      },
+    ]),
+  ]);
+
+  const aggMap = new Map(subAgg.map((r) => [String(r._id), r]));
+
+  const enriched = assignments.map((a) => {
+    const stats = aggMap.get(String(a._id));
+    return {
+      ...a,
+      courseName: (a.courseId as { name?: string })?.name ?? 'Unknown Course',
+      submissionStats: {
+        total: stats?.total ?? 0,
+        pending: stats?.pending ?? 0,
+        graded: stats?.graded ?? 0,
+        unsupported: stats?.unsupported ?? 0,
+      },
+      emailStats: {
+        sent: stats?.sentEmails ?? 0,
+        failed: stats?.failedEmails ?? 0,
+      },
+    };
+  });
 
   res.json({ assignments: enriched });
 });
@@ -608,13 +642,39 @@ router.patch('/settings', async (req: Request, res: Response) => {
   res.json({ settings });
 });
 
+router.get('/sync/status', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const status = await syncOrchestrator.getSyncStatusForUser(userId);
+  res.json(status);
+});
+
+router.get('/sync/events', (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  res.write(`data: ${JSON.stringify({ type: 'connected', timestamp: new Date().toISOString() })}\n\n`);
+
+  const unsubscribe = syncEventBus.subscribeUser(userId, (event) => {
+    res.write(`data: ${JSON.stringify(event)}\n\n`);
+  });
+
+  const heartbeat = setInterval(() => {
+    res.write(`: keepalive\n\n`);
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    unsubscribe();
+  });
+});
+
 router.post('/automation/sync', async (req: Request, res: Response) => {
   const userId = req.session.userId!;
   try {
-    const outcome = await queueService.enqueueSync(
-      { userId, trigger: 'MANUAL' },
-      () => workerService.runReconciliationForUser(userId)
-    );
+    const outcome = await syncOrchestrator.triggerLoginSync(userId);
     res.json({ success: true, ...outcome });
   } catch (err: unknown) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Manual sync failed' });
