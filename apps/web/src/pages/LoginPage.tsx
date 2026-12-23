@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { GraduationCap, ShieldCheck, Mail, Bot, AlertCircle } from 'lucide-react';
+import { ShieldCheck, Mail, Bot, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { apiFetch } from '@/lib/api';
@@ -24,8 +24,12 @@ export function LoginPage() {
     <div className="min-h-screen flex items-center justify-center bg-background p-4">
       <Card className="max-w-md w-full">
         <CardHeader className="text-center space-y-3">
-          <div className="mx-auto h-12 w-12 rounded-xl bg-primary flex items-center justify-center text-primary-foreground">
-            <GraduationCap className="h-7 w-7" />
+          <div className="mx-auto h-16 w-16 aspect-square shrink-0 rounded-2xl overflow-hidden bg-white border border-border shadow-sm flex items-center justify-center">
+            <img
+              src="/logo.jpg"
+              alt="Classroom AutoGrade"
+              className="h-full w-full object-cover scale-[1.38]"
+            />
           </div>
           <CardTitle className="text-2xl">Classroom AutoGrade</CardTitle>
           <CardDescription>

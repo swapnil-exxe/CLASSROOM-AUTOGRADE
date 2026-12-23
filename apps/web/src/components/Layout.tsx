@@ -18,7 +18,6 @@ import {
   LogOut,
   Menu,
   X,
-  GraduationCap,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
@@ -138,10 +137,19 @@ export function Layout({
           collapsed ? 'lg:w-[76px]' : 'lg:w-64'
         )}
       >
-        <div className="flex items-center justify-between h-16 px-4 border-b border-border/60">
+        <div
+          className={cn(
+            'flex items-center border-b border-border/60',
+            collapsed ? 'flex-col justify-center gap-1.5 py-3 px-2' : 'justify-between h-16 px-4'
+          )}
+        >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-9 w-9 rounded-xl bg-[#181A1A] dark:bg-[#AF6EFF] flex items-center justify-center text-white dark:text-[#181A1A] shrink-0 shadow-sm">
-              <GraduationCap className="h-5 w-5" />
+            <div className="h-9 w-9 aspect-square shrink-0 rounded-xl overflow-hidden bg-white border border-border shadow-sm flex items-center justify-center">
+              <img
+                src="/logo.jpg"
+                alt="Classroom AutoGrade"
+                className="h-full w-full object-cover scale-[1.38]"
+              />
             </div>
             {!collapsed && (
               <div className="min-w-0">
@@ -155,7 +163,7 @@ export function Layout({
             size="sm"
             onClick={() => setCollapsed(!collapsed)}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="px-1.5"
+            className="px-1.5 shrink-0"
           >
             {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
           </Button>
@@ -478,8 +486,14 @@ export function Layout({
                 className="relative z-10 w-72 max-w-[82vw] h-full bg-card border-r border-border flex flex-col shadow-2xl touch-pan-y"
               >
                 <div className="flex items-center justify-between h-16 px-4 border-b border-border">
-                  <div className="flex items-center gap-2 font-bold text-sm">
-                    <GraduationCap className="h-5 w-5 text-[#AF6EFF]" />
+                  <div className="flex items-center gap-2.5 font-bold text-sm">
+                    <div className="h-8 w-8 aspect-square shrink-0 rounded-lg overflow-hidden bg-white border border-border flex items-center justify-center">
+                      <img
+                        src="/logo.jpg"
+                        alt="Classroom AutoGrade"
+                        className="h-full w-full object-cover scale-[1.38]"
+                      />
+                    </div>
                     AutoGrade.
                   </div>
                   <Button variant="ghost" size="sm" onClick={() => setMobileOpen(false)} aria-label="Close menu">
