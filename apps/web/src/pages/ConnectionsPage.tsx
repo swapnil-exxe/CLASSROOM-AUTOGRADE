@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link2, RefreshCw, Unplug, ShieldCheck, AlertCircle, UserCog, GraduationCap, Code2, AlertTriangle } from 'lucide-react';
+import { Link2, RefreshCw, Unplug, ShieldCheck, AlertCircle, UserCog, GraduationCap, AlertTriangle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -189,7 +189,7 @@ export function ConnectionsPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Google Connections</h1>
         <p className="text-sm text-muted-foreground">
-          Three independent OAuth 2.0 authorizations: Teacher (Google Classroom + Gmail), Operator (Google Classroom), and Developer (Google Classroom).
+          Independent OAuth 2.0 authorizations for Teacher (Google Classroom + Gmail) and Operator (Google Classroom).
         </p>
       </div>
 
@@ -215,14 +215,6 @@ export function ConnectionsPage() {
           'CLASSROOM',
           data?.accounts?.operator.classroom,
           <UserCog className="h-5 w-5 text-[#AF6EFF]" />
-        )}
-        {renderCard(
-          'Developer Account — Google Classroom',
-          'Cloud project owner account for initial integration & diagnostics.',
-          'DEVELOPER',
-          'CLASSROOM',
-          data?.accounts?.developer.classroom,
-          <Code2 className="h-5 w-5 text-[#AF6EFF]" />
         )}
       </div>
     </div>
