@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Pause, Play, RefreshCw, Eye, Save, Mail, CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
+import { Pause, Play, RefreshCw, Eye, Save, Mail, CheckCircle2, ChevronDown, ChevronUp, Send } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -55,6 +55,9 @@ export function AutomationPage() {
   const [showTemplates, setShowTemplates] = useState(false);
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [testEmail, setTestEmail] = useState('');
+  const [testEmailType, setTestEmailType] = useState<'ASSIGNMENT' | 'QUIZ'>('ASSIGNMENT');
+  const [testEmailStatus, setTestEmailStatus] = useState<string | null>(null);
 
   useEffect(() => {
     if (data?.settings && !form) {
@@ -82,6 +85,31 @@ export function AutomationPage() {
     onSuccess: () => {
       setStatusMsg('Sync completed.');
       queryClient.invalidateQueries();
+    },
+  });
+
+  const testEmailMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{ senderEmail: string; recipientEmail: string }>('/api/emails/test', {
+        method: 'POST',
+        body: JSON.stringify({
+          recipientEmail: testEmail,
+          type: testEmailType,
+          subjectTemplate:
+            testEmailType === 'ASSIGNMENT'
+              ? form?.assignmentEmailSubjectTemplate
+              : form?.quizEmailSubjectTemplate,
+          bodyTemplate:
+            testEmailType === 'ASSIGNMENT'
+              ? form?.assignmentEmailBodyTemplate
+              : form?.quizEmailBodyTemplate,
+        }),
+      }),
+    onSuccess: (res) => {
+      setTestEmailStatus(`Demo email sent from ${res.senderEmail} to ${res.recipientEmail}.`);
+    },
+    onError: (err: Error) => {
+      setTestEmailStatus(err.message);
     },
   });
 
@@ -326,6 +354,46 @@ export function AutomationPage() {
             >
               <Save className="h-3.5 w-3.5" /> Save Templates
             </Button>
+
+            {/* Send Demo / Test Email to Any Personal Address */}
+            <div className="pt-4 border-t border-border space-y-2.5">
+              <div className="font-medium text-xs">Send a Demo Test Email (No Class / No Students)</div>
+              <p className="text-[11px] text-muted-foreground">
+                Send a sample result email to your own alternate email address to see how it looks in a real inbox.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="email"
+                  placeholder="your-other-email@gmail.com"
+                  className="flex-1 rounded-xl border border-input bg-background px-3 py-2 text-xs"
+                  value={testEmail}
+                  onChange={(e) => setTestEmail(e.target.value)}
+                />
+                <select
+                  className="rounded-xl border border-input bg-background px-3 py-2 text-xs"
+                  value={testEmailType}
+                  onChange={(e) => setTestEmailType(e.target.value as 'ASSIGNMENT' | 'QUIZ')}
+                >
+                  <option value="ASSIGNMENT">Assignment Sample</option>
+                  <option value="QUIZ">Quiz Sample</option>
+                </select>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={testEmailMutation.isPending || !testEmail.trim()}
+                  onClick={() => {
+                    setTestEmailStatus(null);
+                    testEmailMutation.mutate();
+                  }}
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  {testEmailMutation.isPending ? 'Sending...' : 'Send Demo Email'}
+                </Button>
+              </div>
+              {testEmailStatus && (
+                <div className="text-xs text-muted-foreground pt-1">{testEmailStatus}</div>
+              )}
+            </div>
           </CardContent>
         )}
       </Card>

@@ -1,3 +1,4 @@
+import { google } from 'googleapis';
 import mongoose from 'mongoose';
 import { Router, Request, Response } from 'express';
 import {
@@ -25,7 +26,8 @@ import {
   UserModel,
 } from '../models';
 import { assignmentGradingService } from '../services/assignmentGradingService';
-import { buildResponsiveHtmlEmail, gmailService } from '../services/gmailService';
+import { buildResponsiveHtmlEmail, encodeMimeEmail, gmailService } from '../services/gmailService';
+import { getAuthorizedOAuthClient } from '../services/googleAuthService';
 import { pubsubService } from '../services/pubsubService';
 import { queueService } from '../services/queueService';
 import { quizAutomationService } from '../services/quizAutomationService';
@@ -600,6 +602,86 @@ router.post('/emails/preview', async (req: Request, res: Response) => {
   const htmlBody = buildResponsiveHtmlEmail(subject, textBody);
 
   res.json({ subject, textBody, htmlBody });
+});
+
+router.post('/emails/test', async (req: Request, res: Response) => {
+  const userId = req.session.userId!;
+  const { recipientEmail, type, subjectTemplate, bodyTemplate } = req.body as {
+    recipientEmail: string;
+    type?: 'ASSIGNMENT' | 'QUIZ';
+    subjectTemplate?: string;
+    bodyTemplate?: string;
+  };
+
+  if (!recipientEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientEmail.trim())) {
+    res.status(400).json({ error: 'Please enter a valid recipient email address.' });
+    return;
+  }
+
+  try {
+    const [user, settings, auth] = await Promise.all([
+      UserModel.findById(userId).lean(),
+      AutomationSettingsModel.findOne({ userId }).lean(),
+      getAuthorizedOAuthClient(userId, GoogleServiceRole.GMAIL),
+    ]);
+
+    const emailType = type === 'QUIZ' ? 'QUIZ' : 'ASSIGNMENT';
+    const subjTpl =
+      subjectTemplate ||
+      (emailType === 'ASSIGNMENT'
+        ? settings?.assignmentEmailSubjectTemplate
+        : settings?.quizEmailSubjectTemplate) ||
+      'Your Result - {{assignmentName}}';
+    const bodyTpl =
+      bodyTemplate ||
+      (emailType === 'ASSIGNMENT'
+        ? settings?.assignmentEmailBodyTemplate
+        : settings?.quizEmailBodyTemplate) ||
+      'Hello {{studentName}},\n\nMarks: {{obtainedMarks}}/{{maxMarks}}';
+
+    const sampleVars = {
+      studentName: 'Demo Student',
+      courseName: 'Utkarsh Minds - SPIT (AI, Deep learning, Machine learning)',
+      assignmentName: 'Assignment 1: Neural Networks',
+      quizName: 'Python Quiz',
+      maxMarks: 20,
+      obtainedMarks: emailType === 'ASSIGNMENT' ? 20 : 18,
+      percentage: formatPercentage(emailType === 'ASSIGNMENT' ? 20 : 18, 20),
+      submissionStatus: 'Submitted',
+      teacherName: user?.name || 'Your Teacher',
+    };
+
+    const subject = `[DEMO] ${renderTemplate(subjTpl, sampleVars)}`;
+    const textBody = renderTemplate(bodyTpl, sampleVars);
+    const htmlBody = buildResponsiveHtmlEmail(subject, textBody);
+    const raw = encodeMimeEmail({
+      from: auth.connection.googleAccountEmail,
+      to: recipientEmail.trim(),
+      subject,
+      textBody,
+      htmlBody,
+    });
+
+    const gmail = google.gmail({ version: 'v1', auth: auth.client });
+    const sent = await gmail.users.messages.send({
+      userId: 'me',
+      requestBody: { raw },
+    });
+
+    res.json({
+      success: true,
+      senderEmail: auth.connection.googleAccountEmail,
+      recipientEmail: recipientEmail.trim(),
+      gmailMessageId: sent.data.id,
+    });
+  } catch (err: unknown) {
+    res.status(400).json({
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Failed to send test email. Ensure Teacher Gmail permission is connected.',
+    });
+  }
 });
 
 // 7. Grading History
