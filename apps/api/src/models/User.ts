@@ -6,6 +6,7 @@ export interface IUser extends Document {
   picture?: string;
   googleSubjectId?: string;
   role: 'DEVELOPER' | 'TEACHER' | 'OPERATOR';
+  themePreference?: 'light' | 'dark';
   lastLoginAt?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -18,6 +19,7 @@ const UserSchema = new Schema<IUser>(
     picture: { type: String },
     googleSubjectId: { type: String, index: true },
     role: { type: String, enum: ['DEVELOPER', 'TEACHER', 'OPERATOR'], default: 'TEACHER' },
+    themePreference: { type: String, enum: ['light', 'dark'], default: 'light' },
     lastLoginAt: { type: Date },
   },
   { timestamps: true, collection: 'users' }

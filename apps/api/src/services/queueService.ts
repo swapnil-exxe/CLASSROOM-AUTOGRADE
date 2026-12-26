@@ -15,6 +15,8 @@ export const SYNC_QUEUE_NAMES = [
   'drive-sync',
   'grade-sync',
   'email-dispatch',
+  'monthly-report',
+  'monthly-email',
 ] as const;
 
 export type SyncQueueName = (typeof SYNC_QUEUE_NAMES)[number];
@@ -85,6 +87,7 @@ export class QueueService {
       }
 
       logger.info({ queues: SYNC_QUEUE_NAMES.length }, 'BullMQ + Redis queues initialized');
+      void this.ensureMonthlyReportScheduler();
     } catch (err) {
       logger.error({ err }, 'Failed to initialize BullMQ/Redis; falling back to in-process execution');
       this.connection = null;
@@ -121,6 +124,30 @@ export class QueueService {
     });
 
     return { queued: false, driver: 'in-process' as const };
+  }
+
+  async ensureMonthlyReportScheduler() {
+    const queue = this.queues.get('monthly-report');
+    if (!queue) return;
+    try {
+      await queue.upsertJobScheduler(
+        'monthly-report-ist',
+        {
+          pattern: '5 0 1 * *',
+          tz: 'Asia/Kolkata',
+        },
+        {
+          name: 'monthly-report-tick',
+          data: {
+            userId: 'ALL',
+            trigger: 'SCHEDULED',
+          },
+        }
+      );
+      logger.info('BullMQ persistent monthly report scheduler registered (1st of month, Asia/Kolkata)');
+    } catch (err) {
+      logger.warn({ err }, 'Failed to register BullMQ monthly report scheduler');
+    }
   }
 
   async enqueueSync(payload: SyncJobPayload, directFallback: () => Promise<unknown>) {

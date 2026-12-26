@@ -43,8 +43,23 @@ router.get('/me', async (req: Request, res: Response) => {
       name: user.name,
       picture: user.picture,
       role: user.role,
+      themePreference: user.themePreference ?? 'light',
     },
   });
+});
+
+router.patch('/theme', async (req: Request, res: Response) => {
+  if (!req.session?.userId) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+  const { theme } = req.body as { theme?: 'light' | 'dark' };
+  if (theme !== 'light' && theme !== 'dark') {
+    res.status(400).json({ error: 'theme must be "light" or "dark"' });
+    return;
+  }
+  await UserModel.findByIdAndUpdate(req.session.userId, { $set: { themePreference: theme } });
+  res.json({ ok: true, theme });
 });
 
 router.post('/logout', (req: Request, res: Response) => {

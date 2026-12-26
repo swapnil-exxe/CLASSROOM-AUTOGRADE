@@ -26,6 +26,7 @@ import {
   RefreshCw,
   CheckCircle2,
   AlertTriangle,
+  CalendarRange,
 } from 'lucide-react';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
@@ -38,6 +39,7 @@ const navItems = [
   { to: '/assignments', label: 'Assignments', icon: FileCheck2 },
   { to: '/quizzes', label: 'Quizzes', icon: ClipboardList },
   { to: '/students', label: 'Students', icon: Users },
+  { to: '/monthly-reports', label: 'Monthly Reports', icon: CalendarRange },
   { to: '/emails', label: 'Email History', icon: Mail },
   { to: '/grading-history', label: 'Grading History', icon: History },
   { to: '/automation', label: 'Automation', icon: Bot },
@@ -90,7 +92,7 @@ export function Layout({
   user,
   onLogout,
 }: {
-  user: { name: string; email: string; picture?: string };
+  user: { name: string; email: string; picture?: string; themePreference?: 'light' | 'dark' };
   onLogout: () => void;
 }) {
   const location = useLocation();
@@ -98,7 +100,12 @@ export function Layout({
   const queryClient = useQueryClient();
   useSyncEvents();
 
-  const [dark, setDark] = useState(() => localStorage.getItem('theme') === 'dark');
+  const [dark, setDark] = useState(() => {
+    const saved = localStorage.getItem('theme');
+    if (saved === 'dark') return true;
+    if (saved === 'light') return false;
+    return user.themePreference === 'dark';
+  });
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebarCollapsed') === 'true');
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -119,6 +126,15 @@ export function Layout({
     document.documentElement.classList.toggle('dark', dark);
     localStorage.setItem('theme', dark ? 'dark' : 'light');
   }, [dark]);
+
+  const toggleTheme = () => {
+    const next = !dark;
+    setDark(next);
+    apiFetch('/api/auth/theme', {
+      method: 'PATCH',
+      body: JSON.stringify({ theme: next ? 'dark' : 'light' }),
+    }).catch(() => {});
+  };
 
   useEffect(() => {
     localStorage.setItem('sidebarCollapsed', String(collapsed));
@@ -257,7 +273,7 @@ export function Layout({
               variant="outline"
               size="sm"
               className={collapsed ? 'w-full px-0' : 'flex-1'}
-              onClick={() => setDark(!dark)}
+              onClick={toggleTheme}
               aria-label="Toggle theme"
             >
               {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
@@ -603,7 +619,7 @@ export function Layout({
                     </div>
                     <button
                       className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-muted flex items-center gap-2"
-                      onClick={() => setDark(!dark)}
+                      onClick={toggleTheme}
                     >
                       {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
                       Switch to {dark ? 'Light' : 'Dark'} Mode

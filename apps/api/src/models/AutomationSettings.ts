@@ -22,6 +22,12 @@ export interface IAutomationSettings extends Document {
   lastWorkerRunAt?: Date;
   lastWorkerStatus?: 'OK' | 'ERROR';
   lastWorkerError?: string;
+  monthlyStudentEmailsEnabled: boolean;
+  monthlyTeacherEmailsEnabled: boolean;
+  monthlyTeacherRecipients: string[];
+  monthlyReportTimezone: string;
+  lastMonthlyReportPeriodKey?: string;
+  lastMonthlyReportSentAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -77,6 +83,12 @@ const AutomationSettingsSchema = new Schema<IAutomationSettings>(
     lastWorkerRunAt: { type: Date },
     lastWorkerStatus: { type: String, enum: ['OK', 'ERROR'] },
     lastWorkerError: { type: String },
+    monthlyStudentEmailsEnabled: { type: Boolean, default: true },
+    monthlyTeacherEmailsEnabled: { type: Boolean, default: true },
+    monthlyTeacherRecipients: { type: [String], default: [] },
+    monthlyReportTimezone: { type: String, default: 'Asia/Kolkata' },
+    lastMonthlyReportPeriodKey: { type: String },
+    lastMonthlyReportSentAt: { type: Date },
   },
   { timestamps: true, collection: 'automation_settings' }
 );

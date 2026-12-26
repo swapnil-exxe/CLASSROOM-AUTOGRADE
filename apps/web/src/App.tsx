@@ -12,6 +12,7 @@ const AssignmentsPage = lazy(() => import('./pages/AssignmentsPage').then((m) =>
 const QuizzesPage = lazy(() => import('./pages/QuizzesPage').then((m) => ({ default: m.QuizzesPage })));
 const StudentsPage = lazy(() => import('./pages/StudentsPage').then((m) => ({ default: m.StudentsPage })));
 const StudentProfilePage = lazy(() => import('./pages/StudentProfilePage').then((m) => ({ default: m.StudentProfilePage })));
+const MonthlyReportsPage = lazy(() => import('./pages/MonthlyReportsPage').then((m) => ({ default: m.MonthlyReportsPage })));
 const EmailsPage = lazy(() => import('./pages/EmailsPage').then((m) => ({ default: m.EmailsPage })));
 const GradingHistoryPage = lazy(() => import('./pages/GradingHistoryPage').then((m) => ({ default: m.GradingHistoryPage })));
 const AutomationPage = lazy(() => import('./pages/AutomationPage').then((m) => ({ default: m.AutomationPage })));
@@ -36,6 +37,7 @@ interface MeResponse {
     name: string;
     picture?: string;
     role: string;
+    themePreference?: 'light' | 'dark';
   } | null;
 }
 
@@ -87,6 +89,7 @@ function AppRoutes() {
           <Route path="/quizzes" element={<QuizzesPage />} />
           <Route path="/students" element={<StudentsPage />} />
           <Route path="/students/:studentId" element={<StudentProfilePage />} />
+          <Route path="/monthly-reports" element={<MonthlyReportsPage />} />
           <Route path="/emails" element={<EmailsPage />} />
           <Route path="/grading-history" element={<GradingHistoryPage />} />
           <Route path="/automation" element={<AutomationPage />} />

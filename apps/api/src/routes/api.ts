@@ -37,6 +37,7 @@ import { syncEventBus } from '../services/syncEventBus';
 import { syncOrchestrator } from '../services/syncOrchestrator';
 import { workerService } from '../services/workerService';
 import studentsRouter from './students';
+import monthlyReportsRouter from './monthlyReports';
 
 const router = Router();
 
@@ -46,6 +47,7 @@ function coursesMatchUserId(userId: string) {
 
 router.use(requireAuth);
 router.use('/students', studentsRouter);
+router.use('/monthly-reports', monthlyReportsRouter);
 
 // Global Search across students, assignments, quizzes, and courses
 router.get('/search', async (req: Request, res: Response) => {

@@ -4,6 +4,11 @@ import { createApp } from './app';
 import { queueService } from './services/queueService';
 import { syncOrchestrator } from './services/syncOrchestrator';
 import { workerService } from './services/workerService';
+import { monthlyEmailService } from './services/monthlyEmailService';
+import {
+  recoverMissedMonthlyReports,
+  runMonthlyReportsForAllUsers,
+} from './services/monthlyReportScheduler';
 import { logger } from './utils/logger';
 
 async function bootstrap() {
@@ -26,9 +31,22 @@ async function bootstrap() {
     'grade-sync': async (payload) => {
       await workerService.runReconciliationForUser(payload.userId);
     },
+    'monthly-report': async (payload) => {
+      if (payload.userId === 'ALL') {
+        await runMonthlyReportsForAllUsers();
+      } else {
+        await monthlyEmailService.runAutomatedMonthlyWorkflowForUser(payload.userId);
+      }
+    },
+    'monthly-email': async (payload) => {
+      if (payload.resourceId) {
+        await monthlyEmailService.dispatchMonthlyEmailsForPeriod(payload.userId, payload.resourceId);
+      }
+    },
   });
 
   await syncOrchestrator.recoverInterruptedSyncs();
+  await recoverMissedMonthlyReports();
 
   const app = createApp();
   const server = app.listen(env.PORT, () => {
@@ -43,8 +61,16 @@ async function bootstrap() {
     });
   }, intervalMs);
 
+  // Hourly check in Asia/Kolkata for the 1st-of-month fallback when Redis is unavailable
+  const monthlyTimer = setInterval(() => {
+    recoverMissedMonthlyReports().catch((err) => {
+      logger.error({ err }, 'Monthly report fallback check failed');
+    });
+  }, 60 * 60 * 1000);
+
   const shutdown = async () => {
     clearInterval(timer);
+    clearInterval(monthlyTimer);
     await queueService.close();
     server.close(() => process.exit(0));
   };
