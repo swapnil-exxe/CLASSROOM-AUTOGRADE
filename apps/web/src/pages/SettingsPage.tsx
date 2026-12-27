@@ -12,66 +12,76 @@ interface SystemLogItem {
   createdAt: string;
 }
 
+const CATEGORY_LABELS: Record<string, string> = {
+  CLASSROOM_SYNC: 'Classroom Sync',
+  QUIZ_SYNC: 'Quiz Sync',
+  ASSIGNMENT_GRADING: 'Assignment Grading',
+  EMAIL: 'Email Notifications',
+  WORKER: 'Background Sync',
+  AUTH: 'Google Account',
+  PUBSUB: 'Live Updates',
+};
+
+function formatCategory(category: string): string {
+  return (
+    CATEGORY_LABELS[category] ??
+    category
+      .toLowerCase()
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase())
+  );
+}
+
+function formatLevel(level: string): string {
+  if (level === 'ERROR') return 'Error';
+  if (level === 'WARN') return 'Warning';
+  return 'Info';
+}
+
 export function SettingsPage() {
   const { data, isLoading } = useQuery({
     queryKey: ['system-logs'],
     queryFn: () => apiFetch<{ logs: SystemLogItem[] }>('/api/system-logs'),
   });
 
+  const logs = data?.logs ?? [];
+
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Settings &amp; System Logs</h1>
+        <h1 className="text-2xl font-bold tracking-tight">Settings &amp; Activity Logs</h1>
         <p className="text-sm text-muted-foreground">
-          Security posture, token encryption status, and recent backend audit logs.
+          Recent classroom sync, quiz, grading, and email activity.
         </p>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>Security &amp; Compliance</CardTitle>
-          <CardDescription>Active production safeguards</CardDescription>
-        </CardHeader>
-        <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-          <div className="rounded-lg border border-border p-3">
-            <div className="font-semibold">OAuth Refresh Tokens</div>
-            <div className="text-muted-foreground mt-1">Encrypted at rest with AES-256-GCM</div>
-          </div>
-          <div className="rounded-lg border border-border p-3">
-            <div className="font-semibold">Session &amp; CSRF</div>
-            <div className="text-muted-foreground mt-1">HttpOnly cookies + XSRF token validation</div>
-          </div>
-          <div className="rounded-lg border border-border p-3">
-            <div className="font-semibold">Secret Management</div>
-            <div className="text-muted-foreground mt-1">Google Secret Manager ready for Cloud Run</div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>System Audit Logs</CardTitle>
+          <CardTitle>Activity Logs</CardTitle>
+          <CardDescription>Automatic background updates and recent events</CardDescription>
         </CardHeader>
         <CardContent className="p-0 overflow-x-auto">
           {isLoading ? (
-            <div className="p-5 text-sm text-muted-foreground">Loading logs...</div>
+            <div className="p-6 text-sm text-muted-foreground">Loading activity logs...</div>
+          ) : logs.length === 0 ? (
+            <div className="p-6 text-sm text-muted-foreground">No recent activity recorded yet.</div>
           ) : (
             <table className="w-full text-sm">
               <thead className="border-b border-border bg-muted/50 text-left text-xs text-muted-foreground">
                 <tr>
-                  <th className="p-3 font-medium">Timestamp</th>
-                  <th className="p-3 font-medium">Level</th>
-                  <th className="p-3 font-medium">Category</th>
-                  <th className="p-3 font-medium">Message</th>
+                  <th className="py-3 px-4 font-medium">Time</th>
+                  <th className="py-3 px-4 font-medium">Status</th>
+                  <th className="py-3 px-4 font-medium">Activity</th>
+                  <th className="py-3 px-4 font-medium">Details</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {(data?.logs ?? []).map((log) => (
+                {logs.map((log) => (
                   <tr key={log._id} className="hover:bg-muted/30">
-                    <td className="p-3 text-xs text-muted-foreground whitespace-nowrap">
+                    <td className="py-3.5 px-4 text-xs text-muted-foreground whitespace-nowrap">
                       {new Date(log.createdAt).toLocaleString()}
                     </td>
-                    <td className="p-3">
+                    <td className="py-3.5 px-4">
                       <Badge
                         variant={
                           log.level === 'ERROR'
@@ -81,11 +91,15 @@ export function SettingsPage() {
                               : 'outline'
                         }
                       >
-                        {log.level}
+                        {formatLevel(log.level)}
                       </Badge>
                     </td>
-                    <td className="p-3 text-xs font-mono">{log.category}</td>
-                    <td className="p-3 text-xs">{log.message}</td>
+                    <td className="py-3.5 px-4 text-sm font-medium whitespace-nowrap">
+                      {formatCategory(log.category)}
+                    </td>
+                    <td className="py-3.5 px-4 text-sm text-muted-foreground leading-relaxed">
+                      {log.message}
+                    </td>
                   </tr>
                 ))}
               </tbody>
