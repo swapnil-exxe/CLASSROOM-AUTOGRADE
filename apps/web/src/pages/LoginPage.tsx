@@ -47,7 +47,7 @@ export function LoginPage() {
       {/* Left 50% — Clean editorial sign-in column */}
       <div className="flex flex-col justify-between px-7 py-8 sm:px-12 sm:py-12 lg:px-16 lg:py-14">
         {/* Top brand mark */}
-        <AcadlyLogo size="md" />
+        <AcadlyLogo size="lg" />
 
         {/* Center editorial headline & short description */}
         <div className="my-12 lg:my-0 max-w-lg space-y-6">

@@ -8,15 +8,21 @@ interface AcadlyLogoProps {
   className?: string;
 }
 
-const sizeClasses = {
-  sm: 'h-8 w-8 rounded-lg',
-  md: 'h-9 w-9 rounded-xl',
-  lg: 'h-10 w-10 rounded-xl',
+const iconSizes = {
+  sm: 'h-8 w-8',
+  md: 'h-10 w-10',
+  lg: 'h-11 w-11',
+};
+
+const textSizes = {
+  sm: 'text-base',
+  md: 'text-lg',
+  lg: 'text-xl',
 };
 
 /**
  * Central reusable ACADLY brand mark & wordmark.
- * Uses the transparent HD PNG mark with clean contrast in both Light and Dark Mode.
+ * Renders the transparent HD PNG mark directly without any bounding box.
  */
 export function AcadlyLogo({
   size = 'md',
@@ -25,24 +31,22 @@ export function AcadlyLogo({
   className,
 }: AcadlyLogoProps) {
   return (
-    <div className={cn('flex items-center gap-2.5 min-w-0', className)}>
-      <div
+    <div className={cn('flex items-center gap-3 min-w-0', className)}>
+      <img
+        src="/acadly-mark.png"
+        alt="ACADLY"
         className={cn(
-          'aspect-square shrink-0 overflow-hidden flex items-center justify-center p-1 bg-white/95 border border-black/10 dark:border-white/15 shadow-sm',
-          sizeClasses[size]
+          'shrink-0 object-contain dark:drop-shadow-[0_0_6px_rgba(255,255,255,0.28)]',
+          iconSizes[size]
         )}
-      >
-        <img
-          src="/acadly-mark.png"
-          alt="ACADLY"
-          className="h-full w-full object-contain"
-        />
-      </div>
+      />
       {showText && (
         <div className="min-w-0">
-          <div className="text-[15px] font-bold tracking-tight truncate">ACADLY</div>
+          <div className={cn('font-bold tracking-tight leading-none truncate', textSizes[size])}>
+            ACADLY
+          </div>
           {subtitle && (
-            <div className="text-[11px] text-muted-foreground truncate">{subtitle}</div>
+            <div className="text-[11px] text-muted-foreground truncate mt-0.5">{subtitle}</div>
           )}
         </div>
       )}
