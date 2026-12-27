@@ -17,7 +17,6 @@ const EmailsPage = lazy(() => import('./pages/EmailsPage').then((m) => ({ defaul
 const GradingHistoryPage = lazy(() => import('./pages/GradingHistoryPage').then((m) => ({ default: m.GradingHistoryPage })));
 const AutomationPage = lazy(() => import('./pages/AutomationPage').then((m) => ({ default: m.AutomationPage })));
 const ConnectionsPage = lazy(() => import('./pages/ConnectionsPage').then((m) => ({ default: m.ConnectionsPage })));
-const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -94,7 +93,6 @@ function AppRoutes() {
           <Route path="/grading-history" element={<GradingHistoryPage />} />
           <Route path="/automation" element={<AutomationPage />} />
           <Route path="/connections" element={<ConnectionsPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

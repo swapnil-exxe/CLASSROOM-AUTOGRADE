@@ -12,7 +12,6 @@ import {
   History,
   Bot,
   Link2,
-  Settings,
   Sun,
   Moon,
   LogOut,
@@ -45,7 +44,6 @@ const navItems = [
   { to: '/grading-history', label: 'Grading History', icon: History },
   { to: '/automation', label: 'Automation', icon: Bot },
   { to: '/connections', label: 'Google Connections', icon: Link2 },
-  { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
 function getPageTitle(pathname: string): string {
