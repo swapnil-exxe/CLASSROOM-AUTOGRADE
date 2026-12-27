@@ -50,7 +50,7 @@ async function bootstrap() {
 
   const app = createApp();
   const server = app.listen(env.PORT, () => {
-    logger.info({ port: env.PORT, env: env.NODE_ENV }, 'Classroom AutoGrade API listening');
+    logger.info({ port: env.PORT, env: env.NODE_ENV }, 'ACADLY API listening');
   });
 
   // Fallback periodic reconciliation loop (in addition to Cloud Scheduler & Pub/Sub)

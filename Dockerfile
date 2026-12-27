@@ -27,6 +27,7 @@ RUN npm install --omit=dev --workspace=packages/shared --workspace=apps/api
 
 COPY --from=builder /app/packages/shared/dist packages/shared/dist
 COPY --from=builder /app/apps/api/dist apps/api/dist
+COPY --from=builder /app/apps/api/assets apps/api/assets
 COPY --from=builder /app/apps/web/dist apps/web/dist
 
 EXPOSE 8080

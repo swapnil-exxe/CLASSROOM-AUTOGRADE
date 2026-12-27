@@ -46,7 +46,7 @@ export function buildResponsiveHtmlEmail(subject: string, plainTextBody: string)
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:10px;border:1px solid #e2e8f0;overflow:hidden;">
     <tr>
       <td style="background:#0f172a;padding:20px 24px;color:#ffffff;font-size:18px;font-weight:600;">
-        Classroom AutoGrade
+        ACADLY
       </td>
     </tr>
     <tr>

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AlertCircle } from 'lucide-react';
+import { AcadlyLogo } from '@/components/AcadlyLogo';
 import { apiFetch } from '@/lib/api';
 
 function GoogleMark() {
@@ -46,16 +47,7 @@ export function LoginPage() {
       {/* Left 50% — Clean editorial sign-in column */}
       <div className="flex flex-col justify-between px-7 py-8 sm:px-12 sm:py-12 lg:px-16 lg:py-14">
         {/* Top brand mark */}
-        <div className="flex items-center gap-3">
-          <div className="h-9 w-9 aspect-square shrink-0 rounded-xl overflow-hidden bg-white border border-black/10 dark:border-white/15 flex items-center justify-center">
-            <img
-              src="/logo.jpg"
-              alt="Classroom AutoGrade"
-              className="h-full w-full object-cover scale-[1.38]"
-            />
-          </div>
-          <span className="text-[15px] font-semibold tracking-tight">Classroom AutoGrade</span>
-        </div>
+        <AcadlyLogo size="md" />
 
         {/* Center editorial headline & short description */}
         <div className="my-12 lg:my-0 max-w-lg space-y-6">

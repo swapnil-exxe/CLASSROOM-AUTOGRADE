@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
+import { AcadlyLogo } from './AcadlyLogo';
 import { cn, apiFetch } from '@/lib/api';
 import { useSyncEvents } from '@/hooks/useSyncEvents';
 
@@ -207,21 +208,11 @@ export function Layout({
             collapsed ? 'flex-col justify-center gap-1.5 py-3 px-2' : 'justify-between h-16 px-4'
           )}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-9 w-9 aspect-square shrink-0 rounded-xl overflow-hidden bg-white border border-border shadow-sm flex items-center justify-center">
-              <img
-                src="/logo.jpg"
-                alt="Classroom AutoGrade"
-                className="h-full w-full object-cover scale-[1.38]"
-              />
-            </div>
-            {!collapsed && (
-              <div className="min-w-0">
-                <div className="text-sm font-bold tracking-tight truncate">AutoGrade.</div>
-                <div className="text-[11px] text-muted-foreground truncate">Classroom Suite</div>
-              </div>
-            )}
-          </div>
+          <AcadlyLogo
+            size="md"
+            showText={!collapsed}
+            subtitle="Classroom Suite"
+          />
           <Button
             variant="ghost"
             size="sm"
@@ -312,7 +303,7 @@ export function Layout({
 
             <div className="min-w-0">
               <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <span>Classroom AutoGrade</span>
+                <span>ACADLY</span>
                 <ChevronRight className="h-3 w-3" />
                 <span className="text-foreground font-medium">{pageTitle}</span>
               </div>
@@ -671,16 +662,7 @@ export function Layout({
                 className="relative z-10 w-72 max-w-[82vw] h-full bg-card border-r border-border flex flex-col shadow-2xl touch-pan-y"
               >
                 <div className="flex items-center justify-between h-16 px-4 border-b border-border">
-                  <div className="flex items-center gap-2.5 font-bold text-sm">
-                    <div className="h-8 w-8 aspect-square shrink-0 rounded-lg overflow-hidden bg-white border border-border flex items-center justify-center">
-                      <img
-                        src="/logo.jpg"
-                        alt="Classroom AutoGrade"
-                        className="h-full w-full object-cover scale-[1.38]"
-                      />
-                    </div>
-                    AutoGrade.
-                  </div>
+                  <AcadlyLogo size="sm" />
                   <Button variant="ghost" size="sm" onClick={() => setMobileOpen(false)} aria-label="Close menu">
                     <X className="h-4 w-4" />
                   </Button>

@@ -1,5 +1,32 @@
+import fs from 'fs';
+import path from 'path';
 import PDFDocument from 'pdfkit';
 import { IMonthlyReportRun, IStudentMonthlyReport } from '../models';
+
+function findAcadlyMarkPath(): string | null {
+  const candidates = [
+    path.resolve(__dirname, '../../assets/acadly-mark.png'),
+    path.resolve(process.cwd(), 'assets/acadly-mark.png'),
+    path.resolve(process.cwd(), 'apps/api/assets/acadly-mark.png'),
+    path.resolve(__dirname, '../../../web/public/acadly-mark.png'),
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+function renderPdfHeader(doc: PDFKit.PDFDocument, title: string) {
+  const logoPath = findAcadlyMarkPath();
+  if (logoPath) {
+    doc.image(logoPath, 44, 38, { width: 28, height: 28 });
+    doc.fontSize(20).fillColor('#181A1A').text(title, 80, 42);
+    doc.x = 44;
+    doc.moveDown(0.4);
+  } else {
+    doc.fontSize(20).fillColor('#181A1A').text(title);
+  }
+}
 
 function collectPdfBuffer(build: (doc: PDFKit.PDFDocument) => void): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -69,7 +96,7 @@ export function generateOverallReportCsv(run: IMonthlyReportRun): string {
 export function generateOverallReportPdf(run: IMonthlyReportRun): Promise<Buffer> {
   return collectPdfBuffer((doc) => {
     const snap = run.overallSnapshot;
-    doc.fontSize(20).fillColor('#181A1A').text('Classroom AutoGrade — Monthly Teacher Report');
+    renderPdfHeader(doc, 'ACADLY — Monthly Teacher Report');
     doc
       .fontSize(11)
       .fillColor('#555555')
@@ -158,7 +185,7 @@ export function generateOverallReportPdf(run: IMonthlyReportRun): Promise<Buffer
 
 export function generateStudentReportPdf(report: IStudentMonthlyReport): Promise<Buffer> {
   return collectPdfBuffer((doc) => {
-    doc.fontSize(20).fillColor('#181A1A').text('Monthly Academic Performance Report');
+    renderPdfHeader(doc, 'ACADLY — Monthly Academic Report');
     doc
       .fontSize(11)
       .fillColor('#555555')

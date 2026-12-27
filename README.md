@@ -1,4 +1,4 @@
-# Classroom AutoGrade
+# ACADLY
 
 Production-ready Google Classroom & Gmail automation platform for teachers.
 

@@ -133,7 +133,7 @@ router.get('/overall/pdf', async (req: Request, res: Response) => {
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader(
     'Content-Disposition',
-    `attachment; filename="Classroom-AutoGrade-Overall-${periodKey}.pdf"`
+    `attachment; filename="ACADLY-Overall-${periodKey}.pdf"`
   );
   res.send(pdf);
 });
@@ -153,7 +153,7 @@ router.get('/overall/csv', async (req: Request, res: Response) => {
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader(
     'Content-Disposition',
-    `attachment; filename="Classroom-AutoGrade-Students-${periodKey}.csv"`
+    `attachment; filename="ACADLY-Students-${periodKey}.csv"`
   );
   res.send(csv);
 });

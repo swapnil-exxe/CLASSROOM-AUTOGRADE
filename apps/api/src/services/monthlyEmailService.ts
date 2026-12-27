@@ -125,7 +125,7 @@ export function buildTeacherMonthlyEmailContent(
   if (!snap) {
     return {
       subject,
-      textBody: `Hello ${teacherName},\n\nThe monthly report for ${run.periodLabel} has been generated, but no academic records were found for this period.\n\nRegards,\nClassroom AutoGrade`,
+      textBody: `Hello ${teacherName},\n\nThe monthly report for ${run.periodLabel} has been generated, but no academic records were found for this period.\n\nRegards,\nACADLY`,
     };
   }
 
@@ -178,10 +178,10 @@ export function buildTeacherMonthlyEmailContent(
   }
 
   lines.push('');
-  lines.push('Log in to the Classroom AutoGrade Monthly Reports dashboard to download PDFs or export CSVs.');
+  lines.push('Log in to the ACADLY Monthly Reports dashboard to download PDFs or export CSVs.');
   lines.push('');
   lines.push('Regards,');
-  lines.push('Classroom AutoGrade');
+  lines.push('ACADLY');
 
   return { subject, textBody: lines.join('\n') };
 }

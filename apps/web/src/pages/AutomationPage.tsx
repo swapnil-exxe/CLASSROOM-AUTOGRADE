@@ -139,7 +139,7 @@ export function AutomationPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Automation</h1>
         <p className="text-sm text-muted-foreground">
-          Choose what Classroom AutoGrade does automatically in the background.
+          Choose what ACADLY does automatically in the background.
         </p>
       </div>
 
