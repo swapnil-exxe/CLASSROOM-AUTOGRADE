@@ -77,6 +77,8 @@ function AppRoutes() {
             <Layout
               user={data.user}
               onLogout={() => {
+                qc.clear();
+                qc.setQueryData(['auth-me'], { authenticated: false, user: null });
                 qc.invalidateQueries({ queryKey: ['auth-me'] });
               }}
             />

@@ -187,8 +187,13 @@ export function Layout({
   const pageTitle = getPageTitle(location.pathname);
 
   const handleLogout = async () => {
-    await apiFetch('/api/auth/logout', { method: 'POST' });
-    onLogout();
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Proceed with local sign-out even if the session was already expired
+    } finally {
+      onLogout();
+    }
   };
 
   return (

@@ -67,7 +67,12 @@ router.post('/logout', (req: Request, res: Response) => {
     if (err) {
       logger.error({ err }, 'Session destroy failed');
     }
-    res.clearCookie('connect.sid');
+    res.clearCookie('connect.sid', {
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: env.NODE_ENV === 'production',
+    });
     res.json({ success: true });
   });
 });
