@@ -22,8 +22,12 @@ export function verifyCsrf(req: Request, res: Response, next: NextFunction): voi
     return;
   }
 
-  // Webhook and internal worker routes use their own cryptographic/secret verification
-  if (req.path.startsWith('/api/webhooks/') || req.path.startsWith('/api/workers/')) {
+  // Webhook, internal worker, and logout routes
+  if (
+    req.path.startsWith('/api/webhooks/') ||
+    req.path.startsWith('/api/workers/') ||
+    req.path === '/api/auth/logout'
+  ) {
     next();
     return;
   }

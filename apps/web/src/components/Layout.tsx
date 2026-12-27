@@ -193,6 +193,7 @@ export function Layout({
       // Proceed with local sign-out even if the session was already expired
     } finally {
       onLogout();
+      window.location.replace('/');
     }
   };
 
